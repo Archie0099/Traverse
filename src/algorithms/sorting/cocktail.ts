@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { swapIf } from "./decide";
 
 const pseudocode = [
   "function CocktailSort(a):",
@@ -49,6 +50,7 @@ export const cocktail: SortingAlgorithm = {
     description:
       "A bidirectional bubble sort: each round bubbles the largest value rightward then the smallest value leftward, shrinking the active window from both ends.",
   },
+  decide: (_op, x, y) => swapIf(x > y, x, y),
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
@@ -57,9 +59,9 @@ export const cocktail: SortingAlgorithm = {
     while (lo < hi) {
       let sw = false;
       for (let j = lo; j < hi; j++) {
-        ops.push({ t: "cmp", i: j, j: j + 1, line: 5 });
+        ops.push({ t: "cmp", i: j, j: j + 1, line: 5, lineFrom: 4, span: [lo, hi] });
         if (a[j] > a[j + 1]) {
-          ops.push({ t: "swap", i: j, j: j + 1, line: 6 });
+          ops.push({ t: "swap", i: j, j: j + 1, line: 6, span: [lo, hi] });
           const x = a[j];
           a[j] = a[j + 1];
           a[j + 1] = x;
@@ -68,9 +70,9 @@ export const cocktail: SortingAlgorithm = {
       }
       hi--;
       for (let j = hi; j > lo; j--) {
-        ops.push({ t: "cmp", i: j - 1, j, line: 10 });
+        ops.push({ t: "cmp", i: j - 1, j, line: 10, lineFrom: 9, span: [lo, hi] });
         if (a[j - 1] > a[j]) {
-          ops.push({ t: "swap", i: j - 1, j, line: 11 });
+          ops.push({ t: "swap", i: j - 1, j, line: 11, span: [lo, hi] });
           const x = a[j - 1];
           a[j - 1] = a[j];
           a[j] = x;

@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { swapIf } from "./decide";
 
 const pseudocode = [
   "function GnomeSort(a):",
@@ -35,12 +36,13 @@ export const gnome: SortingAlgorithm = {
     description:
       "Walks a single index forward, swapping out-of-order neighbours and stepping back, like a gnome sorting flower pots.",
   },
+  decide: (_op, x, y) => swapIf(x > y, x, y),
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
     let i = 1;
     while (i < n) {
-      ops.push({ t: "cmp", i: i - 1, j: i, line: 3 });
+      ops.push({ t: "cmp", i: i - 1, j: i, line: 3, lineFrom: 2 });
       if (a[i - 1] <= a[i]) {
         i++;
       } else {

@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { swapIf } from "./decide";
 
 const pseudocode = [
   "function BubbleSort(a):",
@@ -35,15 +36,17 @@ export const bubble: SortingAlgorithm = {
     description:
       "Repeatedly swaps adjacent out-of-order pairs, letting large values bubble to the end on each pass.",
   },
+  decide: (_op, x, y) => swapIf(x > y, x, y),
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
     for (let i = 0; i < n - 1; i++) {
       let sw = false;
       for (let j = 0; j < n - 1 - i; j++) {
-        ops.push({ t: "cmp", i: j, j: j + 1, line: 4 });
+        const span: [number, number] = [0, n - 1 - i];
+        ops.push({ t: "cmp", i: j, j: j + 1, line: 4, lineFrom: 3, span });
         if (a[j] > a[j + 1]) {
-          ops.push({ t: "swap", i: j, j: j + 1, line: 5 });
+          ops.push({ t: "swap", i: j, j: j + 1, line: 5, span });
           const x = a[j];
           a[j] = a[j + 1];
           a[j + 1] = x;

@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { yesNo } from "./decide";
 
 const pseudocode = [
   "function HeapSort(a):",
@@ -45,6 +46,21 @@ export const heap: SortingAlgorithm = {
     description:
       "Builds a binary max-heap in place, then repeatedly swaps the root maximum to the end and sifts the new root down to restore the heap.",
   },
+  decide(op, x, y) {
+    if (op.line === 9) {
+      return {
+        ask: "Which child is bigger?",
+        options: [String(x), String(y)],
+        answer: y > x ? 1 : 0,
+        because: `${Math.max(x, y)} is the bigger child, so it is the one compared with the parent.`,
+      };
+    }
+    return yesNo(
+      `Does ${y} move up and swap with its parent ${x}?`,
+      y > x,
+      y > x ? `${y} is bigger than its parent ${x}, so they swap.` : `${x} is already at least as big as its children, so it stays.`,
+    );
+  },
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
@@ -56,12 +72,12 @@ export const heap: SortingAlgorithm = {
         if (left >= hi) break;
         let child = left;
         if (child + 1 < hi) {
-          ops.push({ t: "cmp", i: child, j: child + 1, line: 9 });
+          ops.push({ t: "cmp", i: child, j: child + 1, line: 9, lineFrom: 8, span: [0, hi - 1] });
           if (a[child + 1] > a[child]) child++;
         }
-        ops.push({ t: "cmp", i: root, j: child, line: 10 });
+        ops.push({ t: "cmp", i: root, j: child, line: 10, span: [0, hi - 1] });
         if (a[child] > a[root]) {
-          ops.push({ t: "swap", i: root, j: child, line: 11 });
+          ops.push({ t: "swap", i: root, j: child, line: 11, span: [0, hi - 1] });
           const x = a[root];
           a[root] = a[child];
           a[child] = x;
@@ -76,7 +92,7 @@ export const heap: SortingAlgorithm = {
       sift(i, n);
     }
     for (let end = n - 1; end > 0; end--) {
-      ops.push({ t: "swap", i: 0, j: end, line: 4 });
+      ops.push({ t: "swap", i: 0, j: end, line: 4, lineFrom: 3, span: [0, end] });
       const x = a[0];
       a[0] = a[end];
       a[end] = x;

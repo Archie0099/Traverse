@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { yesNo } from "./decide";
 
 const pseudocode = [
   "function ShellSort(a):",
@@ -37,6 +38,15 @@ export const shell: SortingAlgorithm = {
     description:
       "Generalises insertion sort by comparing elements a gap apart, shrinking the gap each round so far-apart values settle early and the final gap-1 pass has little work left.",
   },
+  decide: (op, x, tmp) => {
+    const gap = (op.j ?? op.i) - op.i;
+    const slots = gap === 1 ? "one slot" : `${gap} slots`;
+    return yesNo(
+      `${tmp} is in hand. Does ${x} jump ${slots} right to make room?`,
+      x > tmp,
+      x > tmp ? `${x} is bigger than ${tmp}, so it moves ${slots} right.` : `${x} is not bigger than ${tmp}, so ${tmp} goes in here.`,
+    );
+  },
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
@@ -52,9 +62,9 @@ export const shell: SortingAlgorithm = {
         const tmp = a[i];
         let j = i;
         while (j >= gp) {
-          ops.push({ t: "cmp", i: j - gp, j: j, line: 5 });
+          ops.push({ t: "cmp", i: j - gp, j, line: 5, held: tmp, hole: j });
           if (a[j - gp] > tmp) {
-            ops.push({ t: "set", i: j, v: a[j - gp], line: 6 });
+            ops.push({ t: "set", i: j, v: a[j - gp], line: 6, held: tmp, hole: j - gp });
             a[j] = a[j - gp];
             j -= gp;
           } else {

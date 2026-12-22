@@ -71,3 +71,6 @@ export function parseColor(s: string): RGB {
   if (m && m.length >= 3) return [+m[0], +m[1], +m[2]];
   return [255, 255, 255];
 }
+
+/** A left-to-right CSS gradient of a colormap, for legends. */
+export const gradientCss = (stops: RGB[]): string => `linear-gradient(90deg,${stops.map(rgb).join(",")})`;

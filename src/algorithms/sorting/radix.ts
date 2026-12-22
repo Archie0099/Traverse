@@ -65,7 +65,7 @@ export const radix: SortingAlgorithm = {
         output[--count[d]] = a[k];
       }
       for (let k = 0; k < n; k++) {
-        ops.push({ t: "set", i: k, v: output[k], line: 10 });
+        ops.push({ t: "set", i: k, v: output[k], line: 10, lineFrom: 2, digit: exp });
         a[k] = output[k];
       }
     }

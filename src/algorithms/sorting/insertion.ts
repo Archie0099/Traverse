@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { yesNo } from "./decide";
 
 const pseudocode = [
   "function InsertionSort(a):",
@@ -35,6 +36,12 @@ export const insertion: SortingAlgorithm = {
     description:
       "Builds a sorted prefix one element at a time, sliding larger values right to open a gap and inserting each key into place.",
   },
+  decide: (_op, x, key) =>
+    yesNo(
+      `${key} is in hand. Does ${x} slide right to make room?`,
+      x > key,
+      x > key ? `${x} is bigger than ${key}, so it slides one slot right.` : `${x} is not bigger than ${key}, so ${key} belongs right after it.`,
+    ),
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
@@ -42,16 +49,16 @@ export const insertion: SortingAlgorithm = {
       const key = a[i];
       let j = i - 1;
       while (j >= 0) {
-        ops.push({ t: "cmp", i: j, j: j + 1, line: 4 });
+        ops.push({ t: "cmp", i: j, j: j + 1, line: 4, held: key, hole: j + 1, span: [0, i] });
         if (a[j] > key) {
-          ops.push({ t: "set", i: j + 1, v: a[j], line: 5 });
+          ops.push({ t: "set", i: j + 1, v: a[j], line: 5, held: key, hole: j, span: [0, i] });
           a[j + 1] = a[j];
           j--;
         } else {
           break;
         }
       }
-      ops.push({ t: "set", i: j + 1, v: key, line: 7 });
+      ops.push({ t: "set", i: j + 1, v: key, line: 7, span: [0, i] });
       a[j + 1] = key;
     }
     return ops;

@@ -1,30 +1,32 @@
-import type { PathfindingAlgorithm, PathProblem, PathRun, Cell, VisitStep } from "../../core/types";
-import { dirsFor, makeGrid } from "./util";
+import type { PathfindingAlgorithm, PathOp, PathProblem, PathRun, Cell } from "../../core/types";
+import { count, finish, makeGrid, neighbours, place, same, side, walkBack } from "./util";
 
 const pseudocode = [
   "function Bidirectional(start, goal):",
-  "  frontierA ← {start}; frontierB ← {goal}    // grow toward each other",
-  "  distA[start] ← 0; distB[goal] ← 0",
-  "  while frontierA and frontierB not empty:",
-  "    expand the whole start ring one step outward",
-  "    expand the whole goal ring one step outward",
-  "      for each new cell n: record parent and distance",
-  "      if n is reached by the other side: the frontiers meet",
-  "    if they have met: stitch the two halves and return path",
+  "  queueA ← [start]; queueB ← [goal]",
+  "  while both queues have cells:",
+  "    take turns: side A, then side B",
+  "    for each cell in that side's current ring:",
+  "      for each neighbour n new to this side:",
+  "        parent[n] ← cell; dist[n] ← dist[cell] + 1",
+  "        if the other side already reached n: they met",
+  "        queue.addLast(n)",
+  "    if they met: join the two halves, return path",
   "  return no path",
 ];
 
 const lineNotes = [
   "Run two breadth-first searches at once, one from each end.",
-  "Seed one frontier at the start and the other at the goal.",
-  "Both seeds cost nothing to reach from their own side.",
-  "Keep going while both frontiers still have cells to grow.",
-  "Advance the start frontier by one full ring (level-synchronized).",
-  "Then advance the goal frontier by one full ring.",
-  "For every freshly reached cell, note where it came from.",
-  "When a cell is already known to the other side, the searches have touched.",
-  "Join the start half and the goal half at the cheapest meeting cell.",
-  "If either frontier empties first, no path connects start and goal.",
+  "One queue starts at the start, the other at the goal.",
+  "Keep going while both sides still have cells to grow from.",
+  "The sides alternate, one full ring at a time, so neither gets ahead.",
+  "Work through the whole ring before the other side moves.",
+  "Look at the neighbours this side has not reached yet.",
+  "Remember where it came from and how far it is from this side's end.",
+  "A cell both sides know is a place where the searches touch.",
+  "Add it to this side's queue. It belongs to the next ring.",
+  "Join the halves at the meeting cell with the shortest total.",
+  "If either side runs out first, no path connects start and goal.",
 ];
 
 export const bidir: PathfindingAlgorithm = {
@@ -32,6 +34,7 @@ export const bidir: PathfindingAlgorithm = {
   name: "Bidirectional",
   usesWeights: false,
   guarantee: "fewest-cells",
+  frontier: { name: "Queue", key: "g" },
   pseudocode,
   lineNotes,
   info: {
@@ -40,88 +43,63 @@ export const bidir: PathfindingAlgorithm = {
     complexity: "Time O(V+E) · Space O(V)",
     tags: ["Unweighted shortest", "Ignores weights"],
     description:
-      "Grows two breadth-first frontiers at once - one from the start, one from the goal - and stops when they meet, often touching far fewer cells than a single search.",
+      "Grows two breadth-first frontiers at once, one from the start and one from the goal, and stops when they meet, often touching far fewer cells than a single search.",
+  },
+  say(op) {
+    const home = op.side ? "goal" : "start";
+    if (op.t === "push") {
+      if (!op.from) return `One search begins at the ${home}.`;
+      if (op.line === 7) return `The cell ${side(op)} is already known to the other side. The two searches have met.`;
+      return `The cell ${side(op)} is new to the ${home} side, ${count(op.g, "step")} from the ${home}.`;
+    }
+    return `The ${home} side takes ${place(op)}, ${count(op.g, "step")} from the ${home}.`;
   },
   run(p: PathProblem): PathRun {
-    const { rows, cols, walls, start: s, end: e } = p;
-    if (s.r === e.r && s.c === e.c) {
-      return { order: [{ r: s.r, c: s.c, line: 1, side: 0 }], path: [{ r: s.r, c: s.c }], found: true };
+    const ends = [p.start, p.end];
+    const dist = ends.map(() => makeGrid(p.rows, p.cols, () => Infinity));
+    const parent = ends.map(() => makeGrid<Cell | null>(p.rows, p.cols, () => null));
+    let rings: Cell[][] = ends.map((e) => [e]);
+    const ops: PathOp[] = [];
+    if (same(p.start, p.end)) {
+      ops.push({ t: "push", ...p.start, g: 0, h: 0, line: 1, side: 0 }, { t: "visit", ...p.start, g: 0, h: 0, line: 9, side: 0 });
+      return finish(p, ops, parent[0], true);
     }
-    const distA = makeGrid(rows, cols, () => Infinity);
-    const distB = makeGrid(rows, cols, () => Infinity);
-    const prevA = makeGrid<Cell | null>(rows, cols, () => null);
-    const prevB = makeGrid<Cell | null>(rows, cols, () => null);
-    const dirs = dirsFor(p.diagonal);
-    const order: VisitStep[] = [
-      { r: s.r, c: s.c, line: 1, side: 0 },
-      { r: e.r, c: e.c, line: 1, side: 1 },
-    ];
-    distA[s.r][s.c] = 0;
-    distB[e.r][e.c] = 0;
-    let frontA: Cell[] = [s];
-    let frontB: Cell[] = [e];
+    ends.forEach((e, s) => {
+      dist[s][e.r][e.c] = 0;
+      ops.push({ t: "push", ...e, g: 0, h: 0, line: 1, side: s as 0 | 1 });
+    });
+
     let best = Infinity;
     let meet: Cell | null = null;
-
-    const expand = (
-      front: Cell[],
-      dm: number[][],
-      dother: number[][],
-      pm: (Cell | null)[][],
-      side: 0 | 1,
-    ): Cell[] => {
-      const next: Cell[] = [];
-      for (const cur of front) {
-        for (const d of dirs) {
-          const nr = cur.r + d[0];
-          const nc = cur.c + d[1];
-          if (nr < 0 || nc < 0 || nr >= rows || nc >= cols || walls[nr][nc] || dm[nr][nc] !== Infinity) continue;
-          dm[nr][nc] = dm[cur.r][cur.c] + 1;
-          pm[nr][nc] = { r: cur.r, c: cur.c };
-          const meets = dother[nr][nc] !== Infinity;
-          order.push({ r: nr, c: nc, line: meets ? 7 : 6, side });
-          next.push({ r: nr, c: nc });
-          if (meets) {
-            const tot = dm[nr][nc] + dother[nr][nc];
-            if (tot < best) {
-              best = tot;
-              meet = { r: nr, c: nc };
+    while (!meet && rings[0].length && rings[1].length) {
+      for (const s of [0, 1] as const) {
+        const next: Cell[] = [];
+        for (const cur of rings[s]) {
+          const g = dist[s][cur.r][cur.c];
+          ops.push({ t: "visit", r: cur.r, c: cur.c, g, h: 0, line: 4, lineFrom: 2, side: s });
+          for (const n of neighbours(p, cur)) {
+            if (dist[s][n.r][n.c] !== Infinity) continue;
+            dist[s][n.r][n.c] = g + 1;
+            parent[s][n.r][n.c] = cur;
+            next.push(n);
+            const total = g + 1 + dist[1 - s][n.r][n.c];
+            ops.push({ t: "push", ...n, g: g + 1, h: 0, line: total < Infinity ? 7 : 8, lineFrom: 5, from: cur, side: s });
+            if (total < best) {
+              best = total;
+              meet = n;
             }
           }
         }
+        rings = s === 0 ? [next, rings[1]] : [rings[0], next];
+        // the ring is complete, so the best meeting point in it is a shortest route
+        if (meet) break;
       }
-      return next;
-    };
-
-    while (frontA.length && frontB.length) {
-      frontA = expand(frontA, distA, distB, prevA, 0);
-      frontB = expand(frontB, distB, distA, prevB, 1);
-      if (meet !== null) break;
     }
 
-    if (meet === null) return { order, path: [], found: false };
-    const m: Cell = meet;
-
-    const left: Cell[] = [];
-    let cur: Cell | null = m;
-    let guard = 0;
-    const limit = rows * cols + 5;
-    while (cur && guard++ < limit) {
-      left.push(cur);
-      if (cur.r === s.r && cur.c === s.c) break;
-      cur = prevA[cur.r][cur.c];
-    }
-    left.reverse();
-
-    const right: Cell[] = [];
-    cur = prevB[m.r][m.c];
-    guard = 0;
-    while (cur && guard++ < limit) {
-      right.push(cur);
-      if (cur.r === e.r && cur.c === e.c) break;
-      cur = prevB[cur.r][cur.c];
-    }
-
-    return { order, path: left.concat(right), found: true };
+    const run = finish(p, ops, parent[0], false);
+    if (!meet) return run;
+    const fromStart = walkBack(parent[0], meet, p.start);
+    const fromGoal = walkBack(parent[1], meet, p.end).reverse();
+    return { ...run, path: fromStart.concat(fromGoal.slice(1)), found: true };
   },
 };

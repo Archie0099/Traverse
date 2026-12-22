@@ -1,4 +1,6 @@
 import { WEIGHT } from "../core/constants";
+import type { ArrayOrder } from "../core/types";
+import { ORDERS } from "../core/util/arrays";
 import { makeGrid } from "../algorithms/pathfinding/util";
 
 /* ===========================================================================
@@ -14,6 +16,8 @@ export interface PathShare {
   start: [number, number];
   end: [number, number];
   board: string;
+  /** Second algorithm, when the link shows a race. */
+  algoB?: string;
 }
 export interface SortShare {
   algoA: string;
@@ -21,6 +25,8 @@ export interface SortShare {
   race: boolean;
   size: number;
   seed: number;
+  /** How the array starts out. Absent (as in older links) means random. */
+  order?: ArrayOrder;
 }
 export interface ShareState {
   mode: "path" | "sort";
@@ -96,6 +102,7 @@ export function serialize(s: ShareState): string {
     p.set("g", `${pa.rows}.${pa.cols}`);
     p.set("se", `${pa.start[0]}.${pa.start[1]}`);
     p.set("en", `${pa.end[0]}.${pa.end[1]}`);
+    if (pa.algoB) p.set("a2", pa.algoB);
     p.set("b", pa.board);
   } else if (s.mode === "sort" && s.sort) {
     const so = s.sort;
@@ -104,6 +111,7 @@ export function serialize(s: ShareState): string {
     if (so.race) p.set("rc", "1");
     p.set("sz", String(so.size));
     p.set("sd", String(so.seed));
+    if (so.order && so.order !== "random") p.set("od", so.order);
   }
   return p.toString();
 }
@@ -147,6 +155,8 @@ export function parse(hash: string): ShareState | null {
       end: en,
       board,
     };
+    const algoB = p.get("a2");
+    if (algoB) out.path.algoB = algoB;
   } else {
     const algoA = p.get("a");
     const sz = parseInt(p.get("sz") || "", 10);
@@ -159,6 +169,8 @@ export function parse(hash: string): ShareState | null {
       size: sz,
       seed: sd >>> 0,
     };
+    const order = ORDERS.find((o) => o.id === p.get("od"));
+    if (order) out.sort.order = order.id;
   }
   return out;
 }

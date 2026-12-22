@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { yesNo } from "./decide";
 
 const pseudocode = [
   "function QuickSort(a, lo, hi):",
@@ -37,18 +38,25 @@ export const quick: SortingAlgorithm = {
     description:
       "Partitions the array around a pivot so smaller values move left and larger values move right, then recursively sorts each partition.",
   },
+  decide: (_op, x, pivot) =>
+    yesNo(
+      `The pivot is ${pivot}. Does ${x} go to the smaller side?`,
+      x < pivot,
+      x < pivot ? `${x} is smaller than the pivot ${pivot}, so it joins the left side.` : `${x} is not smaller than the pivot ${pivot}, so it stays where it is.`,
+    ),
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const qs = (lo: number, hi: number): void => {
       if (lo >= hi) return;
       const pivot = a[hi];
-      ops.push({ t: "pivot", i: hi, line: 2 });
+      const span: [number, number] = [lo, hi];
+      ops.push({ t: "pivot", i: hi, line: 2, lineFrom: 1, span });
       let i = lo;
       for (let j = lo; j < hi; j++) {
-        ops.push({ t: "cmp", i: j, j: hi, line: 5 });
+        ops.push({ t: "cmp", i: j, j: hi, line: 5, lineFrom: 4, span });
         if (a[j] < pivot) {
           if (i !== j) {
-            ops.push({ t: "swap", i, j, line: 6 });
+            ops.push({ t: "swap", i, j, line: 6, span });
             const x = a[i];
             a[i] = a[j];
             a[j] = x;
@@ -57,7 +65,7 @@ export const quick: SortingAlgorithm = {
         }
       }
       if (i !== hi) {
-        ops.push({ t: "swap", i, j: hi, line: 7 });
+        ops.push({ t: "swap", i, j: hi, line: 7, span });
         const x = a[i];
         a[i] = a[hi];
         a[hi] = x;

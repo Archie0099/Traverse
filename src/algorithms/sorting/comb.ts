@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { swapIf } from "./decide";
 
 const pseudocode = [
   "function CombSort(a):",
@@ -39,6 +40,7 @@ export const comb: SortingAlgorithm = {
     description:
       "Improves on bubble sort by comparing elements a shrinking gap apart, quickly killing small values stranded near the end before finishing with adjacent passes.",
   },
+  decide: (_op, x, y) => swapIf(x > y, x, y),
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
@@ -48,7 +50,7 @@ export const comb: SortingAlgorithm = {
       gap = Math.max(1, Math.floor(gap / 1.3));
       sorted = true;
       for (let i = 0; i + gap < n; i++) {
-        ops.push({ t: "cmp", i, j: i + gap, line: 7 });
+        ops.push({ t: "cmp", i, j: i + gap, line: 7, lineFrom: 6 });
         if (a[i] > a[i + gap]) {
           ops.push({ t: "swap", i, j: i + gap, line: 8 });
           const x = a[i];

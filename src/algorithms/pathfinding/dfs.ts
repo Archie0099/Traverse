@@ -1,33 +1,33 @@
-import type { PathfindingAlgorithm, PathProblem, PathRun, Cell, VisitStep } from "../../core/types";
-import { dirsFor, makeGrid, reconstruct } from "./util";
+import type { PathfindingAlgorithm, PathOp, PathProblem, PathRun, Cell } from "../../core/types";
+import { count, finish, makeGrid, neighbours, place, same, side } from "./util";
 
 const pseudocode = [
   "function DFS(start, goal):",
-  "  frontier ← stack holding start; seen ← {}",
-  "  while frontier not empty:",
-  "    cell ← frontier.pop()            // newest first",
-  "    if cell already seen: skip",
+  "  stack ← [start]; seen ← {}",
+  "  while stack is not empty:",
+  "    cell ← stack.takeNewest()",
+  "    if cell already seen: skip it",
   "    seen.add(cell)",
   "    if cell = goal: return path",
   "    for each neighbour n of cell:",
-  "      if n is walkable and not seen:",
+  "      if n is open and not seen:",
   "        parent[n] ← cell",
-  "        frontier.push(n)",
+  "        stack.addOnTop(n)",
   "  return no path",
 ];
 
 const lineNotes = [
   "Depth-first search dives down one branch before backing up.",
-  "Put the start on a LIFO stack; nothing marked seen yet.",
+  "Put the start on a last-in, first-out stack. Nothing is seen yet.",
   "Keep going while the stack still has cells.",
-  "Take the most recently pushed cell - the deepest one waiting.",
-  "It may already be settled from another branch; if so, drop it.",
-  "Mark this cell seen so we never expand it twice.",
-  "If it's the goal, stop - DFS found a route (not the shortest).",
+  "Take the cell that was added most recently, the deepest one waiting.",
+  "It may have been reached along another branch already. If so, drop it.",
+  "Mark this cell seen so it is never expanded twice.",
+  "If it is the goal, stop. DFS found a route, but not the shortest.",
   "Look at each neighbouring cell.",
-  "Skip walls and cells already settled.",
-  "Remember we came from this cell. The newest push is popped first, so it owns the link.",
-  "Push it on top of the stack to explore next.",
+  "Skip walls and cells already seen.",
+  "Remember we came from this cell. The newest copy is taken first, so it owns the link.",
+  "Put it on top of the stack, to be explored next.",
   "If the stack empties first, no path exists.",
 ];
 
@@ -36,6 +36,7 @@ export const dfs: PathfindingAlgorithm = {
   name: "DFS",
   usesWeights: false,
   guarantee: "none",
+  frontier: { name: "Stack", key: "newest" },
   pseudocode,
   lineNotes,
   info: {
@@ -46,32 +47,43 @@ export const dfs: PathfindingAlgorithm = {
     description:
       "Plunges down one branch as far as it can before backtracking, so the route it finds is rarely the shortest.",
   },
+  say(op) {
+    if (op.t === "push") {
+      return op.from
+        ? `The cell ${side(op)} goes on top of the stack, so it comes off before everything already there.`
+        : "The start goes on the stack.";
+    }
+    if (op.t === "stale") return `${cap(place(op))} was already explored along another branch, so this copy is dropped.`;
+    if (op.line === 6) return `The goal, ${count(op.g, "step")} along this branch. DFS stops at the first route it finds, however long.`;
+    return `Take ${place(op)} from the top of the stack, ${count(op.g, "step")} deep.`;
+  },
   run(p: PathProblem): PathRun {
-    const { rows, cols, walls, start: s, end: e } = p;
-    const seen = makeGrid(rows, cols, () => false);
-    const prev = makeGrid<Cell | null>(rows, cols, () => null);
-    const dirs = dirsFor(p.diagonal);
-    const order: VisitStep[] = [];
-    const stack: Cell[] = [s];
+    const seen = makeGrid(p.rows, p.cols, () => false);
+    const parent = makeGrid<Cell | null>(p.rows, p.cols, () => null);
+    const ops: PathOp[] = [];
+    const stack = [{ ...p.start, g: 0 }];
     let found = false;
-    while (stack.length) {
-      const cur = stack.pop() as Cell;
-      if (seen[cur.r][cur.c]) continue;
-      seen[cur.r][cur.c] = true;
-      const isGoal = cur.r === e.r && cur.c === e.c;
-      order.push({ r: cur.r, c: cur.c, line: isGoal ? 6 : 3 });
-      if (isGoal) {
-        found = true;
-        break;
+    ops.push({ t: "push", ...p.start, g: 0, h: 0, line: 1 });
+    for (let cur = stack.pop(); cur; cur = stack.pop()) {
+      const at = { r: cur.r, c: cur.c, g: cur.g, h: 0 };
+      if (seen[cur.r][cur.c]) {
+        ops.push({ t: "stale", ...at, line: 4, lineFrom: 3 });
+        continue;
       }
-      for (let i = dirs.length - 1; i >= 0; i--) {
-        const nr = cur.r + dirs[i][0];
-        const nc = cur.c + dirs[i][1];
-        if (nr < 0 || nc < 0 || nr >= rows || nc >= cols || walls[nr][nc] || seen[nr][nc]) continue;
-        prev[nr][nc] = cur; // the newest copy on the stack is the one that gets popped
-        stack.push({ r: nr, c: nc });
+      seen[cur.r][cur.c] = true;
+      found = same(cur, p.end);
+      ops.push({ t: "visit", ...at, line: found ? 6 : 3, lineFrom: found ? 3 : 2 });
+      if (found) break;
+      // pushed in reverse so the first direction (up) ends on top
+      for (const n of neighbours(p, cur).reverse()) {
+        if (seen[n.r][n.c]) continue;
+        parent[n.r][n.c] = cur;
+        stack.push({ ...n, g: cur.g + 1 });
+        ops.push({ t: "push", ...n, g: cur.g + 1, h: 0, line: 10, lineFrom: 7, from: cur });
       }
     }
-    return { order, path: reconstruct(prev, s, e, found, rows, cols), found };
+    return finish(p, ops, parent, found);
   },
 };
+
+const cap = (s: string): string => s[0].toUpperCase() + s.slice(1);

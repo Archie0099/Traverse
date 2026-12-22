@@ -9,6 +9,8 @@ export interface PlayerHooks {
   /** Called every frame after render - UI updates the readout + scrubber here. */
   onTick(c: Controller): void;
   onPlayingChange(playing: boolean): void;
+  /** Asked before every live step; returning true pauses there (quiz mode does). */
+  hold?(c: Controller): boolean;
 }
 
 /**
@@ -65,6 +67,10 @@ export class Player {
         const mps = this.hooks.getMsPerStep();
         let budget = MAX_STEPS_PER_FRAME;
         while (this.acc >= mps && budget > 0 && !c.isComplete()) {
+          if (this.hooks.hold?.(c)) {
+            this.setPlaying(false);
+            break;
+          }
           c.stepForward(1, t, true);
           this.acc -= mps;
           budget--;

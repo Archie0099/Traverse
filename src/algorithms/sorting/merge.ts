@@ -45,6 +45,15 @@ export const merge: SortingAlgorithm = {
     description:
       "Recursively splits the array in half, sorts each half, then merges the two sorted runs back into place using a temporary buffer.",
   },
+  decide: (_op, x, y) => {
+    const left = x <= y;
+    return {
+      ask: `Merging two sorted halves. Which goes first?`,
+      options: [`${x} (left)`, `${y} (right)`],
+      answer: left ? 0 : 1,
+      because: left ? `${x} is not bigger than ${y}, so the left half goes first.` : `${y} is smaller than ${x}, so the right half goes first.`,
+    };
+  },
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const ms = (lo: number, hi: number): void => {
@@ -56,14 +65,15 @@ export const merge: SortingAlgorithm = {
       let j = mid;
       const merged: number[] = [];
       while (i < mid && j < hi) {
-        ops.push({ t: "cmp", i, j, line: 6 });
-        if (a[i] <= a[j]) merged.push(a[i++]);
-        else merged.push(a[j++]);
+        const left = a[i] <= a[j];
+        const pair = { i, j };
+        merged.push(left ? a[i++] : a[j++]);
+        ops.push({ t: "cmp", ...pair, line: left ? 7 : 8, lineFrom: 6, span: [lo, hi - 1], buffer: merged.slice() });
       }
       while (i < mid) merged.push(a[i++]);
       while (j < hi) merged.push(a[j++]);
       for (let m = 0; m < merged.length; m++) {
-        ops.push({ t: "set", i: lo + m, v: merged[m], line: 12 });
+        ops.push({ t: "set", i: lo + m, v: merged[m], line: 12, lineFrom: 11, span: [lo, hi - 1], buffer: merged.slice(m + 1) });
         a[lo + m] = merged[m];
       }
     };

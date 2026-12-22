@@ -1,6 +1,9 @@
-/** Size a canvas to CSS pixels with a DPR cap of 2× and return its 2D context. */
+/** Device pixels per CSS pixel, capped at 2 to keep big high-density canvases fast. */
+export const pixelRatio = (): number => Math.min(window.devicePixelRatio || 1, 2);
+
+/** Size a canvas to CSS pixels and return its 2D context. */
 export function sizeCanvas(canvas: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = pixelRatio();
   canvas.width = Math.max(1, Math.round(w * dpr));
   canvas.height = Math.max(1, Math.round(h * dpr));
   const ctx = canvas.getContext("2d")!;
@@ -26,7 +29,7 @@ export function roundRect(
   ctx.roundRect(x, y, w, h, r);
 }
 
-type Child = Node | string | number | null | undefined | false;
+export type Child = Node | string | number | null | undefined | false;
 
 /** Tiny hyperscript helper for building DOM without a framework. */
 export function h<K extends keyof HTMLElementTagNameMap>(

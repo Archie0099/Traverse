@@ -1,7 +1,7 @@
-/** Binary min-heap keyed by a numeric score function. */
+/** Binary min-heap ordered by a strict "comes out before" test. */
 export class MinHeap<T> {
   private a: T[] = [];
-  constructor(private score: (x: T) => number) {}
+  constructor(private before: (x: T, y: T) => boolean) {}
 
   get size(): number {
     return this.a.length;
@@ -9,43 +9,33 @@ export class MinHeap<T> {
 
   push(x: T): void {
     const a = this.a;
-    const s = this.score;
+    let i = a.length;
     a.push(x);
-    let i = a.length - 1;
     while (i > 0) {
       const p = (i - 1) >> 1;
-      if (s(a[i]) < s(a[p])) {
-        const t = a[i];
-        a[i] = a[p];
-        a[p] = t;
-        i = p;
-      } else break;
+      if (!this.before(x, a[p])) break;
+      a[i] = a[p];
+      i = p;
     }
+    a[i] = x;
   }
 
   pop(): T | undefined {
     const a = this.a;
-    const s = this.score;
     const top = a[0];
     const last = a.pop();
-    if (a.length && last !== undefined) {
-      a[0] = last;
-      let i = 0;
-      const n = a.length;
-      for (;;) {
-        const l = 2 * i + 1;
-        const r = 2 * i + 2;
-        let m = i;
-        if (l < n && s(a[l]) < s(a[m])) m = l;
-        if (r < n && s(a[r]) < s(a[m])) m = r;
-        if (m !== i) {
-          const t = a[i];
-          a[i] = a[m];
-          a[m] = t;
-          i = m;
-        } else break;
-      }
+    if (a.length === 0 || last === undefined) return top;
+    const n = a.length;
+    let i = 0;
+    for (;;) {
+      let child = 2 * i + 1;
+      if (child >= n) break;
+      if (child + 1 < n && this.before(a[child + 1], a[child])) child++;
+      if (!this.before(a[child], last)) break;
+      a[i] = a[child];
+      i = child;
     }
+    a[i] = last;
     return top;
   }
 }

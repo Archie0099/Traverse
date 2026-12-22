@@ -1,4 +1,5 @@
 import type { SortingAlgorithm, SortOp } from "../../core/types";
+import { yesNo } from "./decide";
 
 const pseudocode = [
   "function SelectionSort(a):",
@@ -35,17 +36,23 @@ export const selection: SortingAlgorithm = {
     description:
       "Repeatedly scans the unsorted region for its minimum and swaps it into place, performing at most one swap per pass.",
   },
+  decide: (_op, min, x) =>
+    yesNo(
+      `The smallest so far is ${min}. Does ${x} replace it?`,
+      x < min,
+      x < min ? `${x} is smaller than ${min}, so it becomes the new minimum.` : `${x} is not smaller than ${min}, so ${min} stays the minimum.`,
+    ),
   gen(a: number[]): SortOp[] {
     const ops: SortOp[] = [];
     const n = a.length;
     for (let i = 0; i < n; i++) {
       let m = i;
       for (let j = i + 1; j < n; j++) {
-        ops.push({ t: "cmp", i: m, j, line: 4 });
+        ops.push({ t: "cmp", i: m, j, line: 4, lineFrom: 3, span: [i, n - 1] });
         if (a[j] < a[m]) m = j;
       }
       if (m !== i) {
-        ops.push({ t: "swap", i, j: m, line: 7 });
+        ops.push({ t: "swap", i, j: m, line: 7, lineFrom: 6, span: [i, n - 1] });
         const x = a[i];
         a[i] = a[m];
         a[m] = x;

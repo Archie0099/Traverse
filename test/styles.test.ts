@@ -18,8 +18,10 @@ describe("stylesheet", () => {
     const inMarkup = new Set<string>();
     const html = readFileSync("index.html", "utf8");
     for (const m of html.matchAll(/class="([^"]+)"/g)) m[1].split(/\s+/).forEach((c) => inMarkup.add(c));
-    for (const m of sources("src").matchAll(/(?:class(?:Name)?\s*[:=]|classList\.\w+\(|\?|:)\s*["'`]([^"'`]*)["'`]/g)) {
-      m[1].split(/\s+/).forEach((c) => inMarkup.add(c));
+    // any string in the code may name a class, except the ones used to look up ids
+    const code = sources("src").replace(/getElementById\([^)]*\)/g, "");
+    for (const m of code.matchAll(/"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g)) {
+      (m[1] ?? m[2] ?? m[3]).split(/[^\w-]+/).forEach((c) => inMarkup.add(c));
     }
     expect([...targeted].filter((c) => !inMarkup.has(c))).toEqual([]);
   });

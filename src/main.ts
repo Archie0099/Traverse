@@ -1,912 +1,557 @@
 import "./style.css";
-import type { Controller, Stat, LegendItem } from "./core/types";
+import type { Controller, LegendItem } from "./core/types";
 import { createStore } from "./core/store";
 import { Player } from "./core/player";
-import { audio } from "./core/audio";
 import { msPerStep, stepsPerSec } from "./core/constants";
+import * as persist from "./core/persist";
 import { h, mount, sizeCanvas } from "./core/util/dom";
 import { refreshPalette } from "./core/util/palette";
+import { clamp } from "./core/util/easing";
 import { PathController } from "./controllers/path";
 import { SortController } from "./controllers/sort";
+import { defaultEnds } from "./controllers/board";
 import { PATH_ALGOS, PATH_BY_ID } from "./algorithms/pathfinding";
-import { MAZE_LIST } from "./algorithms/pathfinding/maze";
 import { SORT_ALGOS, SORT_BY_ID } from "./algorithms/sorting";
-import { clamp } from "./core/util/easing";
+import { TUTORIALS, type Director, type Tutorial } from "./learn/tutorials";
+import { Quiz } from "./learn/quiz";
 import * as share from "./url/state";
-import { TUTORIALS, type Tutorial, type Director } from "./learn/tutorials";
+import type { App, AppState, Mode, Tab } from "./ui/app";
+import { icons } from "./ui/icons";
+import { choice, icon, select, slider, toggle } from "./ui/widgets";
+import { createSetup } from "./ui/setup";
+import { createExplain } from "./ui/explain";
+import { createCompare } from "./ui/compare";
+import { createCoach } from "./ui/coach";
+import { wireBoard } from "./ui/board-input";
+
+const THEMES = ["midnight", "aurora", "paper"];
+const TABS: { id: Tab; name: string }[] = [
+  { id: "setup", name: "Setup" },
+  { id: "explain", name: "Explain" },
+  { id: "compare", name: "Compare" },
+];
 
 /* ===== state ===== */
-interface AppState {
-  mode: "path" | "sort";
-  instant: boolean;
-  learn: boolean;
-  sound: boolean;
-  theme: string;
-  speed: number;
-}
+const saved = persist.load();
 const store = createStore<AppState>({
   mode: "path",
   instant: false,
-  learn: false,
   sound: false,
-  theme: "midnight",
-  speed: 62,
+  theme: THEMES.includes(saved.theme ?? "") ? saved.theme! : "midnight",
+  speed: typeof saved.speed === "number" && saved.speed >= 0 && saved.speed <= 100 ? saved.speed : 62,
+  tab: TABS.some((t) => t.id === saved.tab) ? (saved.tab as Tab) : "setup",
 });
-
 const path = new PathController();
 const sort = new SortController();
-const activeCtrl = (): Controller => (store.get().mode === "path" ? path : sort);
+const quiz = new Quiz();
+const ctrl = (): Controller => (store.get().mode === "path" ? path : sort);
 
-const THEMES = ["midnight", "aurora", "paper"];
-
-/* ===== element refs (persistent across mode switches) ===== */
-let gridCanvas: HTMLCanvasElement;
-let sortCanvas: HTMLCanvasElement;
-let stage: HTMLElement;
-let modeControls: HTMLElement;
-let readoutEl: HTMLElement;
-let legendEl: HTMLElement;
-let hintEl: HTMLElement;
-let aboutEl: HTMLElement;
-let pseudoPanel: HTMLElement;
-let pseudoCodeEl: HTMLElement;
-let narrationEl: HTMLElement;
-let speedInput: HTMLInputElement;
-let speedVal: HTMLElement;
-let seekInput: HTMLInputElement;
-let seekVal: HTMLElement;
-let playBtn: HTMLButtonElement;
-let modePathBtn: HTMLButtonElement;
-let modeSortBtn: HTMLButtonElement;
-let instantBtn: HTMLButtonElement;
-let learnBtn: HTMLButtonElement;
-let themeSelEl: HTMLSelectElement;
-let tutBackdrop: HTMLElement;
-let tutListEl: HTMLElement;
-let tutPanel: HTMLElement;
-let tutTitleEl: HTMLElement;
-let tutStepEl: HTMLElement;
-let tutTextEl: HTMLElement;
-let tutBackBtn: HTMLButtonElement;
-let tutNextBtn: HTMLButtonElement;
-let currentTut: Tutorial | null = null;
-let stepIdx = 0;
-let restoreAfterTut: (() => void) | null = null; // puts back whatever the tutorial borrowed
-
-/* ===== player ===== */
 const player = new Player({
-  getController: activeCtrl,
+  getController: ctrl,
   getMsPerStep: () => msPerStep(store.get().speed),
   isInstant: () => store.get().instant,
-  onTick: (c) => {
-    updateReadout(c);
-    updateSeek(c);
-    if (store.get().learn) updatePseudo(c);
+  hold: (c) => quiz.hold(c),
+  onTick: () => {
+    updateReadout();
+    updateSeek();
+    if (store.get().tab === "explain") explain.update();
+    coach.update();
   },
   onPlayingChange: (playing) => {
-    setPlayUI(playing);
-    // keep rendering briefly after a stop so bursts / the confirm sweep finish
+    showPlaying(playing);
+    // keep rendering briefly after a stop so bursts and the confirm sweep finish
     if (!playing) player.requestRender(1500);
   },
 });
 
-/* ===== icons ===== */
-const PLAY_ICON =
-  '<svg width="13" height="13" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.2 1.4 L10.4 6 L2.2 10.6 Z"/></svg>';
-const PAUSE_ICON =
-  '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2.2" y="1.5" width="2.8" height="9" rx="1"/><rect x="7" y="1.5" width="2.8" height="9" rx="1"/></svg>';
-
-function setPlayUI(playing: boolean): void {
-  playBtn.innerHTML = playing ? PAUSE_ICON + "<span>Pause</span>" : PLAY_ICON + "<span>Play</span>";
-  playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
-}
-
-/* ===== shell ===== */
-function buildShell(): void {
-  const app = document.getElementById("app")!;
-
-  modePathBtn = h("button", { class: "seg", "aria-pressed": "true", onclick: () => switchMode("path") }, "Pathfinding");
-  modeSortBtn = h("button", { class: "seg", "aria-pressed": "false", onclick: () => switchMode("sort") }, "Sorting");
-
-  learnBtn = h(
-    "button",
-    { class: "switch", role: "switch", "aria-checked": "false", onclick: () => setLearn(!store.get().learn) },
-    h("span", { class: "track" }, h("span", { class: "knob" })),
-    h("span", null, "Learn"),
-  );
-  instantBtn = h(
-    "button",
-    { class: "switch", role: "switch", "aria-checked": "false", onclick: () => setInstant(!store.get().instant) },
-    h("span", { class: "track" }, h("span", { class: "knob" })),
-    h("span", null, "Instant"),
-  );
-
-  const shareBtn = h(
-    "button",
-    { class: "switch pill", "aria-label": "Copy a shareable link" },
-    h("span", null, "Share"),
-  ) as HTMLButtonElement;
-  shareBtn.onclick = () => void shareNow(shareBtn);
-
-  const guideBtn = h(
-    "button",
-    { class: "switch pill", "aria-label": "Open guided tutorials", onclick: () => openGuide() },
-    h("span", null, "Guide"),
-  ) as HTMLButtonElement;
-
-  const keysEl = h(
-    "details",
-    { class: "keys" },
-    h("summary", { "aria-label": "Keyboard shortcuts" }, "Keys"),
-    h(
-      "div",
-      { class: "keys-panel" },
-      h(
-        "dl",
-        null,
-        h("dt", null, h("kbd", null, "Space")),
-        h("dd", null, "Play / pause"),
-        h("dt", null, h("kbd", null, "S")),
-        h("dd", null, "Step once"),
-        h("dt", null, h("kbd", null, "←"), " ", h("kbd", null, "→")),
-        h("dd", null, "Scrub a frame"),
-        h("dt", null, h("kbd", null, "R")),
-        h("dd", null, "Reset run"),
-        h("dt", null, h("kbd", null, "M")),
-        h("dd", null, "Switch mode"),
-        h("dt", null, h("kbd", null, "G")),
-        h("dd", null, "Maze / shuffle"),
-        h("dt", null, h("kbd", null, "C")),
-        h("dd", null, "Clear board"),
-        h("dt", null, h("kbd", null, "I")),
-        h("dd", null, "Instant"),
-        h("dt", null, h("kbd", null, "L")),
-        h("dd", null, "Learn mode"),
-      ),
-    ),
-  );
-
-  themeSelEl = h(
-    "select",
-    { class: "theme-select", "aria-label": "Theme", onchange: (e: Event) => setTheme((e.target as HTMLSelectElement).value) },
-    ...THEMES.map((t) => h("option", { value: t }, t[0].toUpperCase() + t.slice(1))),
-  ) as HTMLSelectElement;
-  const themeSel = themeSelEl;
-
-  const header = h(
-    "header",
-    { class: "appbar" },
-    h(
-      "div",
-      { class: "brand" },
-      h("span", { class: "wordmark" }, "Traverse"),
-      h("span", { class: "brand-sub" }, "algorithm visualizer"),
-    ),
-    h("div", { class: "modes", role: "group", "aria-label": "Mode" }, modePathBtn, modeSortBtn),
-    h("div", { class: "bar-right" }, guideBtn, learnBtn, instantBtn, shareBtn, keysEl, themeSel),
-  );
-
-  modeControls = h("div", { id: "modeControls" });
-
-  speedInput = h("input", {
-    type: "range",
-    min: "0",
-    max: "100",
-    value: String(store.get().speed),
-    "aria-label": "Animation speed",
-    oninput: () => {
-      store.set({ speed: +speedInput.value });
-      speedVal.textContent = stepsPerSec(+speedInput.value) + "/s";
-    },
-  }) as HTMLInputElement;
-  speedVal = h("span", { class: "val" }, stepsPerSec(store.get().speed) + "/s");
-
-  seekInput = h("input", {
-    type: "range",
-    min: "0",
-    max: "1",
-    value: "0",
-    "aria-label": "Scrub timeline",
-    oninput: () => player.seekTo(+seekInput.value),
-  }) as HTMLInputElement;
-  seekVal = h("span", { class: "val" }, "0 / 0");
-
-  playBtn = h("button", { class: "btn primary", id: "playBtn", "aria-label": "Play", onclick: () => player.toggle() });
-  setPlayUI(false);
-  const stepBtn = h("button", { class: "btn", "aria-label": "Step once", onclick: () => player.step() }, "Step");
-  const resetBtn = h("button", { class: "btn", "aria-label": "Reset", onclick: () => player.reset() }, "Reset");
-
-  const sharedControls = h(
-    "div",
-    { class: "panel" },
-    modeControls,
-    group("Speed", speedVal, wrap(speedInput)),
-    group("Timeline", seekVal, wrap(seekInput)),
-    group("Playback", null, h("div", { class: "transport" }, playBtn, stepBtn, resetBtn)),
-  );
-
-  aboutEl = h("section", { class: "panel about", "aria-live": "polite" });
-
-  gridCanvas = h("canvas", {
-    id: "gridCanvas",
-    role: "img",
-    "aria-label": "Pathfinding grid - explored cells and the shortest path animate here",
-  }) as HTMLCanvasElement;
-  sortCanvas = h("canvas", {
-    id: "sortCanvas",
-    class: "hidden",
-    role: "img",
-    "aria-label": "Sorting bars - comparisons and swaps animate here",
-  }) as HTMLCanvasElement;
-  stage = h(
-    "div",
-    { class: "stage", id: "stage" },
-    h("span", { class: "tick tl" }),
-    h("span", { class: "tick tr" }),
-    h("span", { class: "tick bl" }),
-    h("span", { class: "tick br" }),
-    gridCanvas,
-    sortCanvas,
-  );
-
-  readoutEl = h("div", { class: "readout" });
-  legendEl = h("div", { class: "legend" });
-  hintEl = h("p", { class: "hint" });
-  pseudoCodeEl = h("div", { class: "pseudo-code" });
-  narrationEl = h("div", { class: "narration" });
-  pseudoPanel = h(
-    "div",
-    { class: "pseudo-panel hidden" },
-    h("div", { class: "pseudo-head" }, "Pseudocode"),
-    pseudoCodeEl,
-    narrationEl,
-  );
-
-  const work = h("section", { class: "work" }, readoutEl, stage, legendEl, hintEl, pseudoPanel);
-  const console_ = h("aside", { class: "console" }, sharedControls, aboutEl);
-  const layout = h("div", { class: "layout" }, console_, work);
-
-  const foot = h(
-    "footer",
-    { class: "foot" },
-    h("span", null, "Traverse"),
-    " · a study of how algorithms move",
-  );
-
-  // tutorial picker (modal)
-  tutListEl = h("div", { class: "tut-list" });
-  const modal = h(
-    "div",
-    { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Guided tutorials" },
-    h(
-      "div",
-      { class: "modal-head" },
-      h("span", null, "Guided tutorials"),
-      h("button", { class: "modal-close", "aria-label": "Close", onclick: () => closeGuide() }, "×"),
-    ),
-    tutListEl,
-  );
-  tutBackdrop = h(
-    "div",
-    {
-      class: "modal-backdrop hidden",
-      onclick: (e: Event) => {
-        if (e.target === tutBackdrop) closeGuide();
-      },
-    },
-    modal,
-  );
-
-  // active tutorial panel
-  tutTitleEl = h("span", { class: "tut-title" });
-  tutStepEl = h("span", { class: "tut-step" });
-  tutTextEl = h("p", { class: "tut-text", "aria-live": "polite" });
-  tutBackBtn = h("button", { class: "btn", onclick: () => prevStep() }, "Back") as HTMLButtonElement;
-  tutNextBtn = h("button", { class: "btn primary", onclick: () => nextStep() }, "Next") as HTMLButtonElement;
-  tutPanel = h(
-    "div",
-    { class: "tut-panel hidden" },
-    h(
-      "div",
-      { class: "tut-panel-head" },
-      tutTitleEl,
-      tutStepEl,
-      h("button", { class: "tut-x", "aria-label": "Exit tutorial", onclick: () => exitTutorial() }, "×"),
-    ),
-    tutTextEl,
-    h("div", { class: "tut-nav" }, tutBackBtn, tutNextBtn),
-  );
-
-  mount(app, header, layout, foot, tutBackdrop, tutPanel);
-  themeSel.value = store.get().theme;
-}
-
-/* ===== small DOM helpers ===== */
-function group(label: string, valEl: HTMLElement | null, body: HTMLElement): HTMLElement {
-  return h(
-    "div",
-    { class: "group" },
-    h("p", { class: "eyebrow" }, label, valEl ?? ""),
-    body,
-  );
-}
-function wrap(input: HTMLInputElement): HTMLElement {
-  return h("div", { class: "range-wrap" }, input);
-}
-function setPressed(nodes: HTMLElement[], active: HTMLElement): void {
-  for (const n of nodes) n.setAttribute("aria-pressed", n === active ? "true" : "false");
-}
-
-/* ===== mode-specific controls ===== */
-function buildPathControls(): void {
-  const algoBtns: HTMLButtonElement[] = PATH_ALGOS.map((a) =>
-    h(
-      "button",
-      { class: "btn", "aria-pressed": a.id === path.algoId ? "true" : "false" },
-      a.name,
-    ) as HTMLButtonElement,
-  );
-  algoBtns.forEach((b, idx) => {
-    b.onclick = () => {
-      path.setAlgo(PATH_ALGOS[idx].id);
-      setPressed(algoBtns, b);
-      buildAbout();
-      player.refresh();
-    };
-  });
-
-  const brushes: { id: "wall" | "weight" | "erase"; label: string }[] = [
-    { id: "wall", label: "Wall" },
-    { id: "weight", label: "Weight" },
-    { id: "erase", label: "Erase" },
-  ];
-  const brushBtns: HTMLButtonElement[] = brushes.map((br) =>
-    h(
-      "button",
-      {
-        class: "seg",
-        dataset: { brush: br.id },
-        "aria-pressed": br.id === path.brush ? "true" : "false",
-        onclick: () => {
-          path.setBrush(br.id);
-          setPressed(brushBtns, brushBtns[brushes.findIndex((x) => x.id === br.id)]);
-        },
-      },
-      br.label,
-    ) as HTMLButtonElement,
-  );
-
-  const diagBtn = h(
-    "button",
-    {
-      class: "switch full",
-      role: "switch",
-      "aria-checked": path.diagonal ? "true" : "false",
-      onclick: () => {
-        path.setDiagonal(!path.diagonal);
-        diagBtn.setAttribute("aria-checked", path.diagonal ? "true" : "false");
-        player.refresh();
-      },
-    },
-    h("span", { class: "track" }, h("span", { class: "knob" })),
-    h("span", null, "Diagonal movement"),
-  );
-
-  const mazeSel = h(
-    "select",
-    {
-      class: "mini-select",
-      "aria-label": "Maze type",
-      onchange: (e: Event) => path.setMaze((e.target as HTMLSelectElement).value),
-    },
-    ...MAZE_LIST.map((m) => h("option", { value: m.id }, m.name)),
-  ) as HTMLSelectElement;
-  mazeSel.value = path.mazeId;
-
-  const mazeBtn = h("button", { class: "btn", onclick: () => { path.generateMaze(); player.refresh(); } }, "Generate maze");
-  const clearBtn = h("button", { class: "btn", onclick: () => { path.clearBoard(); player.refresh(); } }, "Clear board");
-
-  mount(
-    modeControls,
-    group("Algorithm", null, h("div", { class: "grid2" }, ...algoBtns)),
-    group("Brush", null, h("div", { class: "modes sm" }, ...brushBtns)),
-    group("Movement", null, diagBtn),
-    group("Maze", null, h("div", { class: "stack" }, mazeSel, h("div", { class: "grid2" }, mazeBtn, clearBtn))),
-  );
-}
-
-function buildSortControls(): void {
-  const aBtns: HTMLButtonElement[] = SORT_ALGOS.map((a) =>
-    h(
-      "button",
-      {
-        class: "btn",
-        "aria-pressed": a.id === sort.algoAId ? "true" : "false",
-        onclick: () => {
-          sort.setAlgoA(a.id);
-          setPressed(aBtns, aBtns[SORT_ALGOS.findIndex((x) => x.id === a.id)]);
-          buildAbout();
-          player.refresh();
-        },
-      },
-      a.name,
-    ) as HTMLButtonElement,
-  );
-
-  const bBtns: HTMLButtonElement[] = SORT_ALGOS.map((a) =>
-    h(
-      "button",
-      {
-        class: "btn",
-        "aria-pressed": a.id === sort.algoBId ? "true" : "false",
-        onclick: () => {
-          sort.setAlgoB(a.id);
-          setPressed(bBtns, bBtns[SORT_ALGOS.findIndex((x) => x.id === a.id)]);
-          buildReadout();
-          player.refresh();
-        },
-      },
-      a.name,
-    ) as HTMLButtonElement,
-  );
-  const bGroup = group("Versus (B)", null, h("div", { class: "grid2" }, ...bBtns));
-  bGroup.classList.toggle("hidden", !sort.race);
-
-  const raceBtn = h(
-    "button",
-    {
-      class: "switch full",
-      role: "switch",
-      "aria-checked": sort.race ? "true" : "false",
-      onclick: () => {
-        sort.setRace(!sort.race);
-        raceBtn.setAttribute("aria-checked", sort.race ? "true" : "false");
-        bGroup.classList.toggle("hidden", !sort.race);
-        buildReadout();
-        buildLegend();
-        buildAbout();
-        player.refresh();
-      },
-    },
-    h("span", { class: "track" }, h("span", { class: "knob" })),
-    h("span", null, "Race two algorithms"),
-  );
-
-  const sizeInput = h("input", {
-    type: "range",
-    min: "8",
-    max: "160",
-    value: String(sort.size),
-    "aria-label": "Array size",
-    oninput: () => {
-      sort.size = +sizeInput.value;
-      sizeVal.textContent = sizeInput.value;
-      sort.setSize(+sizeInput.value);
-      player.requestRender();
-    },
-    onchange: () => player.refresh(),
-  }) as HTMLInputElement;
-  const sizeVal = h("span", { class: "val" }, String(sort.size));
-
-  const soundBtn = h(
-    "button",
-    {
-      class: "switch full",
-      role: "switch",
-      "aria-checked": store.get().sound ? "true" : "false",
-      onclick: () => {
-        const on = audio.toggle();
-        store.set({ sound: on });
-        soundBtn.setAttribute("aria-checked", on ? "true" : "false");
-      },
-    },
-    h("span", { class: "track" }, h("span", { class: "knob" })),
-    h("span", null, "Sound"),
-  );
-
-  const shuffleBtn = h("button", { class: "btn full", onclick: () => { sort.shuffle(); player.refresh(); } }, "Shuffle");
-
-  mount(
-    modeControls,
-    group("Algorithm", null, h("div", { class: "grid2" }, ...aBtns)),
-    group("", null, raceBtn),
-    bGroup,
-    group("Array size", sizeVal, wrap(sizeInput)),
-    group("", null, soundBtn),
-    group("", null, shuffleBtn),
-  );
-}
-
-/* ===== readout / legend / about / pseudo ===== */
-let lastStatSig = "";
-function buildReadout(): void {
-  lastStatSig = "";
-  updateReadout(activeCtrl());
-}
-function updateReadout(c: Controller): void {
-  const stats = c.stats();
-  const sig = stats.map((s) => s.key).join("|") + "#" + stats.length;
-  if (sig !== lastStatSig) {
-    mount(readoutEl, ...stats.map((s) => chip(s)));
-    lastStatSig = sig;
-  } else {
-    const vals = readoutEl.querySelectorAll<HTMLElement>(".chip .v");
-    stats.forEach((s, i) => {
-      if (vals[i]) vals[i].textContent = s.value;
-    });
-  }
-}
-function chip(s: Stat): HTMLElement {
-  return h("div", { class: "chip" }, h("div", { class: "k" }, s.key), h("div", { class: "v" }, s.value));
-}
-
-function buildLegend(): void {
-  mount(legendEl, ...activeCtrl().legend().map(legendItem));
-}
-function legendItem(it: LegendItem): HTMLElement {
-  const swatch =
-    it.kind === "gradient"
-      ? h("i", { style: { background: it.color, width: "34px" } })
-      : h("i", { class: it.kind === "dot" ? "dot" : it.kind === "line" ? "line" : "", style: { background: it.color } });
-  return h("span", null, swatch, it.label);
-}
-
-function buildAbout(): void {
-  const info = activeCtrl().info();
-  mount(
-    aboutEl,
-    h("div", { class: "a-name" }, info.name),
-    h("div", { class: "a-cx" }, info.complexity),
-    h("div", { class: "a-desc" }, info.description),
-    h("div", { class: "tags" }, ...info.tags.map((tg) => h("span", { class: "tag" }, tg))),
-  );
-}
-
-let lastPseudoSig = "";
-let pseudoLineEls: HTMLElement[] = [];
-function buildPseudo(): void {
-  lastPseudoSig = "";
-  updatePseudo(activeCtrl());
-}
-function updatePseudo(c: Controller): void {
-  const lines = c.pseudocode();
-  const sig = c.info().id + "#" + lines.length;
-  if (sig !== lastPseudoSig) {
-    pseudoLineEls = lines.map((ln, i) => h("div", { class: "pseudo-line", dataset: { i: String(i) } }, ln));
-    mount(pseudoCodeEl, ...pseudoLineEls);
-    lastPseudoSig = sig;
-  }
-  const active = c.activeLine();
-  pseudoLineEls.forEach((el, i) => {
-    const on = i === active;
-    el.classList.toggle("active", on);
-    if (on) el.setAttribute("aria-current", "step");
-    else el.removeAttribute("aria-current");
-  });
-  narrationEl.textContent = c.narration();
-}
-
-/* ===== seek ===== */
-function updateSeek(c: Controller): void {
-  const total = c.total || 0;
-  const mx = Math.max(1, total);
-  if (+seekInput.max !== mx) seekInput.max = String(mx);
-  if (+seekInput.value !== c.cursor) seekInput.value = String(c.cursor);
-  seekVal.textContent = `${c.cursor} / ${total}`;
-}
-
-/* ===== mode + sizing ===== */
-function resizeActive(): void {
-  const canvas = store.get().mode === "path" ? gridCanvas : sortCanvas;
-  const w = canvas.clientWidth;
-  const hgt = canvas.clientHeight;
-  if (w === 0 || hgt === 0) return;
-  const ctx = sizeCanvas(canvas, w, hgt);
-  activeCtrl().setViewport(ctx, w, hgt);
-  player.requestRender();
-}
-
-function switchMode(m: "path" | "sort"): void {
-  if (m !== store.get().mode) showMode(m); // the tab you are already on should not reset your run
-}
-
-function showMode(m: "path" | "sort"): void {
-  player.pause();
-  store.set({ mode: m });
-  const isPath = m === "path";
-  modePathBtn.setAttribute("aria-pressed", isPath ? "true" : "false");
-  modeSortBtn.setAttribute("aria-pressed", isPath ? "false" : "true");
-  gridCanvas.classList.toggle("hidden", !isPath);
-  sortCanvas.classList.toggle("hidden", isPath);
-  if (isPath) buildPathControls();
-  else buildSortControls();
-  buildReadout();
-  buildLegend();
-  buildAbout();
-  buildPseudo();
-  hintEl.textContent = activeCtrl().hint();
-  resizeActive();
-  setPlayUI(false);
-  player.refresh();
-}
-
-/* ===== toggles ===== */
-function setInstant(v: boolean): void {
-  store.set({ instant: v });
-  path.instant = v;
-  sort.instant = v;
-  instantBtn.setAttribute("aria-checked", v ? "true" : "false");
-  player.requestRender();
-}
-function setLearn(v: boolean): void {
-  store.set({ learn: v });
-  learnBtn.setAttribute("aria-checked", v ? "true" : "false");
-  pseudoPanel.classList.toggle("hidden", !v);
-  if (v) buildPseudo();
-}
-function setTheme(name: string): void {
-  store.set({ theme: name });
-  document.documentElement.setAttribute("data-theme", name);
-  refreshPalette();
-  player.requestRender();
-}
-
-/* ===== shareable links ===== */
-function buildShareURL(): string {
-  const st = store.get();
-  const state: share.ShareState = { mode: st.mode, theme: st.theme };
-  if (st.mode === "path") {
-    const s = path.snapshot();
-    state.path = {
-      algo: s.algo,
-      diagonal: s.diagonal,
-      rows: s.rows,
-      cols: s.cols,
-      start: [s.start.r, s.start.c],
-      end: [s.end.r, s.end.c],
-      board: share.encodeBoard(s.walls, s.weights, s.rows, s.cols),
-    };
-  } else {
-    const s = sort.snapshot();
-    state.sort = { algoA: s.algoA, algoB: s.algoB, race: s.race, size: s.size, seed: s.seed };
-  }
-  return share.serialize(state);
-}
-
-let shareTimer = 0;
-async function shareNow(btn: HTMLButtonElement): Promise<void> {
-  history.replaceState(null, "", "#" + buildShareURL());
-  const label = btn.querySelector("span");
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(location.href);
-      if (label) label.textContent = "Copied!";
-    } else if (label) {
-      label.textContent = "Link in URL";
+/* ===== actions ===== */
+const app: App = {
+  store,
+  player,
+  path,
+  sort,
+  quiz,
+  ctrl,
+  rerun() {
+    describe();
+    player.refresh();
+    changed();
+  },
+  boardEdited() {
+    path.prepare();
+    player.requestRender();
+    setup.sync();
+    changed();
+  },
+  showMode,
+  setTab,
+  setRace(on) {
+    if (on) app.setQuiz(false);
+    (store.get().mode === "path" ? path : sort).setRace(on);
+    app.rerun();
+  },
+  setQuiz(on) {
+    if (quiz.on === on) return;
+    quiz.toggle(on);
+    quizBtn.setAttribute("aria-pressed", String(on));
+    path.marks = { right: null, wrong: null };
+    if (on) {
+      coach.exit();
+      app.setInstant(false);
+      // questions are about one algorithm at a time
+      path.setRace(false);
+      sort.setRace(false);
+      describe();
+      player.reset();
     }
-  } catch {
-    if (label) label.textContent = "Link in URL";
-  }
-  window.clearTimeout(shareTimer);
-  shareTimer = window.setTimeout(() => {
-    if (label) label.textContent = "Share";
-  }, 1500);
-}
+    showNumbers();
+    coach.update();
+    player.requestRender();
+  },
+  setInstant(on) {
+    if (on) app.setQuiz(false);
+    store.set({ instant: on });
+    path.instant = on;
+    sort.instant = on;
+    instant.set(on);
+    player.requestRender();
+  },
+  toast(text) {
+    window.clearTimeout(toastTimer);
+    toastEl.textContent = text;
+    toastEl.classList.add("shown");
+    toastTimer = window.setTimeout(() => toastEl.classList.remove("shown"), 2600);
+  },
+};
+let toastTimer = 0;
 
-function loadFromURL(): "path" | "sort" {
-  try {
-    return applyFromURL();
-  } catch {
-    // never let a malformed shared link break startup
-    return store.get().mode;
-  }
-}
-function applyFromURL(): "path" | "sort" {
-  const parsed = share.parse(location.hash);
-  if (!parsed) return store.get().mode;
-  if (THEMES.includes(parsed.theme)) store.set({ theme: parsed.theme });
-  if (parsed.mode === "path" && parsed.path) {
-    const pa = parsed.path;
-    if (PATH_BY_ID[pa.algo] && pa.rows >= 6 && pa.rows <= 40 && pa.cols >= 8 && pa.cols <= 60) {
-      const decoded = share.decodeBoard(pa.board, pa.rows, pa.cols);
-      if (decoded) {
-        // validate start/end from the (possibly tampered) link; fall back to defaults
-        const inRange = (p: [number, number]): boolean =>
-          Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] >= 0 && p[0] < pa.rows && p[1] >= 0 && p[1] < pa.cols;
-        let start = { r: pa.start[0], c: pa.start[1] };
-        let end = { r: pa.end[0], c: pa.end[1] };
-        const same = start.r === end.r && start.c === end.c;
-        const onWall = (c: { r: number; c: number }): boolean => !!decoded.walls[c.r]?.[c.c];
-        if (!inRange(pa.start) || !inRange(pa.end) || same || onWall(start) || onWall(end)) {
-          start = { r: Math.floor(pa.rows / 2), c: Math.max(1, Math.round(pa.cols * 0.18)) };
-          end = { r: Math.floor(pa.rows / 2), c: Math.min(pa.cols - 2, Math.round(pa.cols * 0.82)) };
-          if (decoded.walls[start.r]) decoded.walls[start.r][start.c] = false;
-          if (decoded.walls[end.r]) decoded.walls[end.r][end.c] = false;
-        }
-        path.loadBoard(pa.rows, pa.cols, start, end, decoded.walls, decoded.weights, pa.algo, pa.diagonal);
-      }
-    }
-    return "path";
-  }
-  if (parsed.mode === "sort" && parsed.sort) {
-    const so = parsed.sort;
-    if (SORT_BY_ID[so.algoA]) {
-      const size = clamp(so.size, 8, 160);
-      sort.loadState(size, so.seed, so.algoA, SORT_BY_ID[so.algoB] ? so.algoB : so.algoA, so.race);
-    }
-    return "sort";
-  }
-  return parsed.mode;
+/** Play, unless a quiz question is open: then Space and the play button mean "go on". */
+function togglePlay(): void {
+  if (quiz.current) coach.proceed();
+  else player.toggle();
 }
 
 /* ===== guided tutorials ===== */
 const director: Director = {
-  enableLearn(): void {
-    if (!store.get().learn) setLearn(true);
-  },
-  loadPath(o): void {
-    path.loadBoard(
-      o.rows,
-      o.cols,
-      { r: o.start[0], c: o.start[1] },
-      { r: o.end[0], c: o.end[1] },
-      o.walls,
-      o.weights,
-      o.algo,
-      o.diagonal ?? false,
-    );
+  show: (tab) => setTab(tab),
+  loadPath(o) {
+    path.race = !!o.versus;
+    if (o.versus) path.algoBId = o.versus;
+    path.loadBoard(o.rows, o.cols, { r: o.start[0], c: o.start[1] }, { r: o.end[0], c: o.end[1] }, o.walls, o.weights, o.algo, o.diagonal ?? false);
     showMode("path");
   },
-  loadSort(o): void {
-    sort.loadState(o.size, o.seed, o.algoA, o.algoB ?? o.algoA, o.race ?? false);
+  loadSort(o) {
+    sort.loadState(o.size, o.seed, o.algoA, o.versus ?? o.algoA, !!o.versus, o.order);
     showMode("sort");
   },
-  play(): void {
-    player.play();
-  },
+  play: () => player.play(),
 };
 
-let guideOpener: HTMLElement | null = null;
-let usingKeyboard = false; // was the last input a key press? (decides whether to hand focus back)
-function openGuide(): void {
-  mount(
-    tutListEl,
-    ...TUTORIALS.map((t) =>
-      h(
-        "button",
-        { class: "tut-card", onclick: () => startTutorial(t) },
-        h("div", { class: "tut-card-title" }, t.title),
-        h("div", { class: "tut-card-blurb" }, t.blurb),
-      ),
-    ),
-  );
-  guideOpener = document.activeElement as HTMLElement | null;
-  tutBackdrop.classList.remove("hidden");
-  tutListEl.querySelector<HTMLElement>("button")?.focus();
-}
-function closeGuide(): void {
-  tutBackdrop.classList.add("hidden");
-  if (usingKeyboard) guideOpener?.focus();
-  guideOpener = null;
-}
-/** Keep Tab inside the open guide. */
-function trapTab(e: KeyboardEvent): void {
-  const items = [...tutBackdrop.querySelectorAll<HTMLElement>("button")];
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  e.preventDefault();
-  items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
-}
 function startTutorial(t: Tutorial): void {
-  if (!currentTut) {
-    const { mode, learn } = store.get();
-    const putBoardBack = path.saveBoard();
-    const s = sort.snapshot();
-    restoreAfterTut = () => {
-      putBoardBack();
-      sort.loadState(s.size, s.seed, s.algoA, s.algoB, s.race);
-      if (store.get().learn !== learn) setLearn(learn);
-      showMode(mode);
-    };
-  }
-  currentTut = t;
-  stepIdx = 0;
-  closeGuide();
-  tutPanel.classList.remove("hidden");
-  showStep();
-}
-function showStep(): void {
-  if (!currentTut) return;
-  const step = currentTut.steps[stepIdx];
-  tutTitleEl.textContent = currentTut.title;
-  tutStepEl.textContent = `Step ${stepIdx + 1} / ${currentTut.steps.length}`;
-  tutTextEl.textContent = step.text;
-  tutBackBtn.disabled = stepIdx === 0;
-  tutNextBtn.textContent = stepIdx === currentTut.steps.length - 1 ? "Finish" : "Next";
-  step.run?.(director);
-}
-function nextStep(): void {
-  if (!currentTut) return;
-  if (stepIdx >= currentTut.steps.length - 1) {
-    exitTutorial();
-    return;
-  }
-  stepIdx++;
-  showStep();
-}
-function prevStep(): void {
-  if (!currentTut || stepIdx === 0) return;
-  stepIdx--;
-  showStep();
-}
-function exitTutorial(): void {
-  currentTut = null;
-  tutPanel.classList.add("hidden");
-  player.pause();
-  restoreAfterTut?.();
-  restoreAfterTut = null;
+  app.setQuiz(false);
+  coach.exit(); // hands back the board first if another tutorial is still open
+  guide.close();
+  const { mode, tab } = store.get();
+  const putBoardBack = path.saveBoard();
+  const s = sort.snapshot();
+  coach.start(t, () => {
+    putBoardBack();
+    sort.loadState(s.size, s.seed, s.algoA, s.algoB, s.race, s.order);
+    setTab(tab);
+    showMode(mode);
+  });
 }
 
-/* ===== pointer (grid painting) ===== */
-function gridPoint(e: PointerEvent, clampToGrid = false) {
-  const rect = gridCanvas.getBoundingClientRect();
-  return path.cellAt(e.clientX - rect.left, e.clientY - rect.top, clampToGrid);
+/* ===== shell ===== */
+const setup = createSetup(app);
+const explain = createExplain(app);
+const compare = createCompare(app);
+const coach = createCoach(app, director);
+
+const modes = choice<Mode>("modes", "Mode", [{ id: "path", name: "Pathfinding" }, { id: "sort", name: "Sorting" }], (m) => {
+  // the tab you are already on should not reset your run
+  if (m !== store.get().mode) {
+    coach.exit();
+    showMode(m);
+    changed();
+  }
+});
+
+const pill = (label: string, art: string, attrs: Record<string, unknown>): HTMLButtonElement =>
+  h("button", { class: "switch pill", ...attrs }, icon(art), h("span", { class: "pill-text" }, label));
+const guideBtn = pill("Guide", icons.guide, { "aria-label": "Open guided tutorials", onclick: () => guide.open() });
+const quizBtn = pill("Quiz me", icons.quiz, { "aria-label": "Quiz me", "aria-pressed": "false", onclick: () => app.setQuiz(!quiz.on) });
+const shareBtn = pill("Share", icons.share, { "aria-label": "Copy a shareable link", onclick: () => void shareNow() });
+const instant = toggle("Instant", () => app.setInstant(!store.get().instant), "full");
+const themeSel = select("theme-select", "Theme", THEMES.map((t) => ({ id: t, name: t[0].toUpperCase() + t.slice(1) })), (t) => {
+  setTheme(t);
+  changed();
+});
+const KEYS: [string, string][] = [
+  ["Space", "Play / pause"],
+  ["← →", "One step back / forward"],
+  ["S", "Step once"],
+  ["R", "Back to the start"],
+  ["M", "Switch mode"],
+  ["G", "New maze / shuffle"],
+  ["C", "Clear board"],
+  ["Ctrl Z", "Undo (add Shift to redo)"],
+  ["L", "Explain panel"],
+  ["Q", "Quiz me"],
+  ["I", "Instant"],
+];
+const menu = h(
+  "details",
+  { class: "keys" },
+  h("summary", { "aria-label": "Settings and keyboard shortcuts" }, icon(icons.menu)),
+  h(
+    "div",
+    { class: "keys-panel" },
+    h("label", { class: "menu-row" }, h("span", null, "Theme"), themeSel),
+    instant.el,
+    h("dl", null, ...KEYS.flatMap(([k, what]) => [h("dt", null, ...k.split(" ").filter((p) => p !== "/").map((p) => h("kbd", null, p))), h("dd", null, what)])),
+  ),
+);
+
+/* algorithm pickers: one row, or an A and a B row in a race */
+const pickers = {
+  path: [
+    choice("algos-row", "Algorithm", PATH_ALGOS, (id) => { path.setAlgo(id); app.rerun(); }, "algo"),
+    choice("algos-row", "Algorithm B", PATH_ALGOS, (id) => { path.setAlgoB(id); app.rerun(); }, "algo b"),
+  ],
+  sort: [
+    choice("algos-row", "Algorithm", SORT_ALGOS, (id) => { sort.setAlgoA(id); app.rerun(); }, "algo"),
+    choice("algos-row", "Algorithm B", SORT_ALGOS, (id) => { sort.setAlgoB(id); app.rerun(); }, "algo b"),
+  ],
+};
+const algosEl = h("div", { class: "algos" });
+
+const gridCanvas = h("canvas", { id: "gridCanvas", tabIndex: 0, role: "application", "aria-label": "Board. Arrow keys move the cursor, Enter paints with the selected brush." });
+const sortCanvas = h("canvas", { id: "sortCanvas", class: "hidden", role: "img", "aria-label": "Bars being sorted. The Explain panel describes each step in words." });
+const stage = h("div", { class: "stage", id: "stage" }, gridCanvas, sortCanvas);
+const hintEl = h("p", { class: "hint", "aria-live": "polite" });
+
+const playBtn = h("button", { class: "btn primary", id: "playBtn", "aria-label": "Play", onclick: togglePlay });
+const control = (label: string, art: string, onclick: () => void): HTMLButtonElement => h("button", { class: "btn round", "aria-label": label, title: label, onclick }, icon(art));
+const seekInput = slider("Scrub timeline", 0, 1, 0, (v) => player.seekTo(v));
+const seekVal = h("span", { class: "val" });
+const speedVal = h("span", { class: "val" });
+const speedInput = slider("Animation speed", 0, 100, store.get().speed, (v) => {
+  store.set({ speed: v });
+  speedVal.textContent = `${stepsPerSec(v)}/s`;
+  changed();
+});
+speedVal.textContent = `${stepsPerSec(store.get().speed)}/s`;
+const playerBar = h(
+  "div",
+  { class: "player" },
+  h(
+    "div",
+    { class: "transport" },
+    control("Reset", icons.reset, () => player.reset()),
+    control("Step back", icons.back, () => player.seekTo(ctrl().cursor - 1)),
+    playBtn,
+    control("Step once", icons.step, () => player.step()),
+  ),
+  h("div", { class: "timeline" }, seekInput, seekVal),
+  h("div", { class: "speed" }, h("span", { class: "speed-label" }, "Speed"), speedInput, speedVal),
+);
+
+const readoutEl = h("div", { class: "readout" });
+const legendEl = h("div", { class: "legend" });
+
+const tabButtons = TABS.map((t) =>
+  h("button", { class: "tab", role: "tab", id: `tab-${t.id}`, "aria-controls": "tabpanel", "aria-selected": "false", onclick: () => setTab(t.id) }, t.name),
+);
+const tabPanel = h("div", { class: "tabpanel", id: "tabpanel", role: "tabpanel" });
+const tablist = h("div", { class: "tabs", role: "tablist", "aria-label": "Panels" }, ...tabButtons);
+tablist.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  e.stopPropagation();
+  const at = TABS.findIndex((t) => t.id === store.get().tab);
+  const to = (at + (e.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length;
+  setTab(TABS[to].id);
+  tabButtons[to].focus();
+});
+
+const layout = h(
+  "main",
+  { class: "layout" },
+  algosEl,
+  h("section", { class: "viewer", "aria-label": "Visualization" }, stage, hintEl, playerBar),
+  coach.el,
+  h("section", { class: "facts", "aria-label": "Results" }, readoutEl, legendEl),
+  h("aside", { class: "side" }, tablist, tabPanel),
+);
+
+const guide = createGuide();
+const toastEl = h("div", { class: "toast", role: "status" });
+mount(
+  document.getElementById("app")!,
+  h(
+    "header",
+    { class: "appbar" },
+    h("h1", { class: "wordmark" }, "Traverse"),
+    modes.el,
+    h("div", { class: "bar-right" }, guideBtn, quizBtn, shareBtn, menu),
+  ),
+  layout,
+  guide.el,
+  toastEl,
+);
+
+function createGuide() {
+  const list = h(
+    "div",
+    { class: "tut-list" },
+    ...TUTORIALS.map((t) =>
+      h("button", { class: "tut-card", onclick: () => startTutorial(t) }, h("span", { class: "tut-card-title" }, t.title), h("span", { class: "tut-card-blurb" }, t.blurb)),
+    ),
+  );
+  const el = h(
+    "dialog",
+    { class: "modal", "aria-label": "Guided tutorials" },
+    h("div", { class: "modal-head" }, h("h2", null, "Guided tutorials"), h("button", { class: "coach-x", "aria-label": "Close", onclick: () => close() }, icon(icons.cross))),
+    list,
+  );
+  el.addEventListener("click", (e) => {
+    if (e.target === el) close(); // the backdrop belongs to the dialog element itself
+  });
+  function open(): void {
+    if (el.open) return;
+    // the native modal traps focus, closes on Escape and makes the page behind it inert
+    if (el.showModal) el.showModal();
+    else el.setAttribute("open", "");
+    list.querySelector("button")?.focus();
+  }
+  function close(): void {
+    if (!el.open) return;
+    if (el.close) el.close();
+    else el.removeAttribute("open");
+  }
+  return { el, open, close, isOpen: () => el.open };
 }
-function wireGrid(): void {
-  // only the pointer that began the drag may continue/finish it (ignore extra touches)
-  let activePointerId: number | null = null;
-  gridCanvas.addEventListener("pointerdown", (e) => {
-    if (!e.isPrimary || e.button !== 0 || store.get().mode !== "path") return;
-    const cell = gridPoint(e);
-    if (!cell) return;
-    try {
-      gridCanvas.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    activePointerId = e.pointerId;
-    path.pointerDown(cell);
-    player.requestRender();
-    e.preventDefault();
+
+/* ===== keeping the page in step with the state ===== */
+/** Rebuild everything that depends on which algorithm or mode is showing. */
+function describe(): void {
+  const { mode } = store.get();
+  const racing = mode === "path" ? path.race : sort.race;
+  const [a, b] = pickers[mode];
+  a.set(mode === "path" ? path.algoId : sort.algoAId);
+  b.set(mode === "path" ? path.algoBId : sort.algoBId);
+  mount(algosEl, ...(racing ? [h("span", { class: "lane-tag a" }, "A"), a.el, h("span", { class: "lane-tag b" }, "B"), b.el] : [a.el]));
+  algosEl.classList.toggle("racing", racing);
+  // on a phone the row scrolls sideways, so bring the current pick into view
+  for (const row of [a.el, b.el]) {
+    const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+  }
+  modes.set(mode);
+  setup.sync();
+  explain.build();
+  hintEl.textContent = ctrl().hint();
+  buildLegend();
+}
+
+function updateReadout(): void {
+  const stats = ctrl().stats();
+  const cells = readoutEl.children;
+  if (cells.length !== stats.length) {
+    mount(readoutEl, ...stats.map(() => h("div", { class: "chip" }, h("div", { class: "k" }), h("div", { class: "v" }))));
+  }
+  stats.forEach((s, i) => {
+    const [k, v] = cells[i].children;
+    if (k.textContent !== s.key) k.textContent = s.key;
+    if (v.textContent !== s.value) v.textContent = s.value;
+    cells[i].classList.toggle("wide", s.key === "Result");
   });
-  gridCanvas.addEventListener("pointermove", (e) => {
-    if (store.get().mode !== "path") return;
-    if (path.isDragging() && activePointerId !== null && e.pointerId !== activePointerId) return;
-    if (path.isDragging() && e.buttons === 0) return end(e); // the release happened somewhere we could not see
-    const cell = gridPoint(e, path.isDragging());
-    if (!cell) {
-      if (path.hover) {
-        path.hover = null;
-        player.requestRender();
-      }
-      return;
-    }
-    if (path.isDragging()) {
-      path.moveTo(cell);
-      player.requestRender();
-    } else if (!path.hover || path.hover.r !== cell.r || path.hover.c !== cell.c) {
-      path.hover = cell;
-      player.requestRender();
-    }
+}
+
+function buildLegend(): void {
+  mount(legendEl, ...ctrl().legend().map(legendItem));
+}
+function legendItem(it: LegendItem): HTMLElement {
+  if (it.kind === "text") return h("span", null, it.label);
+  const swatch = h("i", { class: `swatch ${it.kind}` });
+  if (it.kind === "outline") swatch.style.borderColor = it.color;
+  else swatch.style.background = it.color;
+  return h("span", null, swatch, it.label);
+}
+
+function updateSeek(): void {
+  const { total, cursor } = ctrl();
+  const max = String(Math.max(1, total));
+  if (seekInput.max !== max) seekInput.max = max;
+  if (+seekInput.value !== cursor) seekInput.value = String(cursor);
+  const text = `${cursor} / ${total}`;
+  if (seekVal.textContent !== text) seekVal.textContent = text;
+}
+
+function showPlaying(playing: boolean): void {
+  mount(playBtn, icon(playing ? icons.pause : icons.play), h("span", null, playing ? "Pause" : "Play"));
+  playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+}
+
+/** Numbers in the cells and on the bars belong to the Explain panel and the quiz. */
+function showNumbers(): void {
+  const on = store.get().tab === "explain" || quiz.on;
+  path.numbers = on;
+  sort.numbers = on;
+  path.setFine(store.get().tab === "explain" && !quiz.on);
+  buildLegend();
+}
+
+function resizeActive(): void {
+  const canvas = store.get().mode === "path" ? gridCanvas : sortCanvas;
+  const w = canvas.clientWidth;
+  const ht = canvas.clientHeight;
+  if (w === 0 || ht === 0) return;
+  const { rows, cols } = path;
+  ctrl().setViewport(sizeCanvas(canvas, w, ht), w, ht);
+  if (path.rows !== rows || path.cols !== cols) path.prepare();
+  buildLegend(); // whether numbers fit depends on the cell size
+  player.requestRender();
+}
+
+function showMode(mode: Mode): void {
+  player.pause();
+  store.set({ mode });
+  gridCanvas.classList.toggle("hidden", mode !== "path");
+  sortCanvas.classList.toggle("hidden", mode !== "sort");
+  describe();
+  resizeActive();
+  showNumbers();
+  showPlaying(false);
+  player.refresh();
+  updateReadout();
+  compare.schedule();
+}
+
+function setTab(tab: Tab): void {
+  store.set({ tab });
+  TABS.forEach((t, i) => {
+    tabButtons[i].setAttribute("aria-selected", String(t.id === tab));
+    tabButtons[i].tabIndex = t.id === tab ? 0 : -1;
   });
-  const end = (e: PointerEvent): void => {
-    if (activePointerId !== null && e.pointerId !== activePointerId) return; // not the owning pointer
-    // a click that changed nothing must not throw away a finished run
-    if (path.isDragging() && path.pointerUp()) player.refresh();
-    activePointerId = null;
-    try {
-      gridCanvas.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
+  tabPanel.setAttribute("aria-labelledby", `tab-${tab}`);
+  mount(tabPanel, { setup, explain, compare }[tab].el);
+  showNumbers();
+  if (tab === "explain") explain.build();
+  compare.schedule();
+  player.requestRender();
+  remember();
+}
+
+function setTheme(name: string): void {
+  store.set({ theme: name });
+  document.documentElement.setAttribute("data-theme", name);
+  refreshPalette();
+  themeSel.value = name;
+  const ink = getComputedStyle(document.documentElement).getPropertyValue("--ink").trim();
+  if (ink) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ink);
+  player.requestRender();
+}
+
+/* ===== remembering and sharing ===== */
+/** Something worth keeping changed: update the scoreboard, save, and drop a link that no longer matches. */
+function changed(): void {
+  compare.schedule();
+  remember();
+  if (location.hash && location.hash.slice(1) !== describeState()) history.replaceState(null, "", location.pathname + location.search);
+}
+
+let saveTimer = 0;
+function remember(): void {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveNow, 250);
+}
+function saveNow(): void {
+  // a tutorial only borrows the board, so there is nothing of the user's to save until it ends
+  if (coach.inTutorial() || !path.rows) return;
+  const { mode, theme, speed, tab } = store.get();
+  persist.save({ mode, theme, speed, tab, path: describeState("path"), sort: describeState("sort") });
+}
+
+function describeState(mode: Mode = store.get().mode): string {
+  const { theme } = store.get();
+  if (mode === "path") {
+    const s = path.snapshot();
+    return share.serialize({
+      mode,
+      theme,
+      path: {
+        algo: s.algo,
+        ...(s.race ? { algoB: s.algoB } : {}),
+        diagonal: s.diagonal,
+        rows: s.rows,
+        cols: s.cols,
+        start: [s.start.r, s.start.c],
+        end: [s.end.r, s.end.c],
+        board: share.encodeBoard(s.walls, s.weights, s.rows, s.cols),
+      },
+    });
+  }
+  return share.serialize({ mode, theme, sort: sort.snapshot() });
+}
+
+let shareTimer = 0;
+async function shareNow(): Promise<void> {
+  history.replaceState(null, "", `#${describeState()}`);
+  const label = shareBtn.querySelector<HTMLElement>(".pill-text")!;
+  try {
+    await navigator.clipboard.writeText(location.href);
+    label.textContent = "Copied!";
+    app.toast("Link copied. It opens exactly this board.");
+  } catch {
+    label.textContent = "Link in URL";
+    app.toast("Copy the link from the address bar.");
+  }
+  window.clearTimeout(shareTimer);
+  shareTimer = window.setTimeout(() => (label.textContent = "Share"), 1500);
+}
+
+/** Load a share link (or a saved state in the same form). Returns the mode it was for, or null if it is unusable. */
+function applyState(hash: string, withTheme: boolean): Mode | null {
+  const s = share.parse(hash);
+  if (!s) return null;
+  if (withTheme && THEMES.includes(s.theme)) store.set({ theme: s.theme });
+  if (s.path) {
+    const p = s.path;
+    const inRange = (n: number, lo: number, hi: number): boolean => Number.isInteger(n) && n >= lo && n <= hi;
+    if (!PATH_BY_ID[p.algo] || !inRange(p.rows, 6, 40) || !inRange(p.cols, 8, 60)) return null;
+    const decoded = share.decodeBoard(p.board, p.rows, p.cols);
+    if (!decoded) return null;
+    const { walls, weights } = decoded;
+    let start = { r: p.start[0], c: p.start[1] };
+    let end = { r: p.end[0], c: p.end[1] };
+    const usable = (n: { r: number; c: number }): boolean => inRange(n.r, 0, p.rows - 1) && inRange(n.c, 0, p.cols - 1) && !walls[n.r][n.c];
+    if (!usable(start) || !usable(end) || (start.r === end.r && start.c === end.c)) {
+      ({ start, end } = defaultEnds(p.rows, p.cols));
+      walls[start.r][start.c] = walls[end.r][end.c] = false;
     }
-  };
-  gridCanvas.addEventListener("pointerup", end);
-  gridCanvas.addEventListener("pointercancel", end);
-  gridCanvas.addEventListener("pointerleave", () => {
-    if (!path.isDragging() && path.hover) {
-      path.hover = null;
-      player.requestRender();
-    }
-  });
+    path.race = !!p.algoB && !!PATH_BY_ID[p.algoB];
+    if (path.race) path.algoBId = p.algoB!;
+    path.loadBoard(p.rows, p.cols, start, end, walls, weights, p.algo, p.diagonal);
+    return "path";
+  }
+  if (s.sort) {
+    const o = s.sort;
+    if (!SORT_BY_ID[o.algoA]) return null;
+    sort.loadState(clamp(o.size, 8, 160), o.seed, o.algoA, SORT_BY_ID[o.algoB] ? o.algoB : o.algoA, o.race, o.order);
+    return "sort";
+  }
+  return null;
+}
+
+/** Like applyState, but a broken link must never break the app. */
+function tryState(hash: string, withTheme: boolean): Mode | null {
+  try {
+    return applyState(hash, withTheme);
+  } catch {
+    return null;
+  }
 }
 
 /* ===== keyboard ===== */
@@ -914,97 +559,131 @@ function wireGrid(): void {
 const SPACE_OWNERS = ["BUTTON", "SUMMARY", "SELECT", "TEXTAREA"];
 const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
 
-function wireKeys(): void {
-  // a mouse click should not leave a control holding the keyboard, or Space would
-  // press that control again instead of playing
-  window.addEventListener("keydown", () => (usingKeyboard = true), true);
-  window.addEventListener("pointerdown", () => (usingKeyboard = false), true);
-  document.addEventListener("click", (e) => {
-    if (e.detail > 0) (e.target as HTMLElement | null)?.closest<HTMLElement>("button, summary")?.blur();
-  });
-  window.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    // while the Guide modal is open, isolate it: Escape closes it, other keys do nothing
-    if (!tutBackdrop.classList.contains("hidden")) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeGuide();
-      } else if (e.key === "Tab") trapTab(e);
-      return;
-    }
-    const tag = (e.target as HTMLElement | null)?.tagName ?? "";
-    const k = e.key;
-    // sliders only need the arrow family; every other shortcut still works on them
-    const typing = tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && SLIDER_KEYS.includes(k));
-    if (k === " " || k === "Spacebar") {
-      if (SPACE_OWNERS.includes(tag)) return;
-      e.preventDefault();
-      if (e.repeat) return; // ignore key-repeat so holding Space doesn't spam play/pause
-      player.toggle();
-      return;
-    }
-    if (typing) return;
-    const low = k.length === 1 ? k.toLowerCase() : k;
-    if (low === "s") {
-      e.preventDefault();
-      player.step();
-    } else if (k === "ArrowLeft") {
-      e.preventDefault();
-      player.seekTo(activeCtrl().cursor - 1);
-    } else if (k === "ArrowRight") {
-      e.preventDefault();
-      player.seekTo(activeCtrl().cursor + 1);
-    } else if (low === "r") player.reset();
-    else if (low === "m") switchMode(store.get().mode === "path" ? "sort" : "path");
-    else if (low === "g") {
-      if (store.get().mode === "path") {
-        path.generateMaze();
-      } else {
-        sort.shuffle();
-      }
-      player.refresh();
-    } else if (low === "c") {
-      if (store.get().mode === "path") {
-        path.clearBoard();
-        player.refresh();
-      }
-    } else if (low === "i") setInstant(!store.get().instant);
-    else if (low === "l") setLearn(!store.get().learn);
-  });
+function undo(redo: boolean): void {
+  if (store.get().mode === "path" && !path.isDragging() && (redo ? path.redo() : path.undo())) app.boardEdited();
 }
 
-/* ===== init ===== */
+const shortcuts: Record<string, () => void> = {
+  s: () => player.step(),
+  r: () => player.reset(),
+  ArrowLeft: () => player.seekTo(ctrl().cursor - 1),
+  ArrowRight: () => player.seekTo(ctrl().cursor + 1),
+  m: () => modes.el.querySelector<HTMLElement>('[aria-pressed="false"]')?.click(),
+  g: () => {
+    if (store.get().mode === "path") {
+      path.generateMaze();
+      app.boardEdited();
+    } else {
+      sort.shuffle();
+      app.rerun();
+    }
+  },
+  c: () => {
+    if (store.get().mode !== "path") return;
+    path.clearBoard();
+    app.boardEdited();
+  },
+  i: () => app.setInstant(!store.get().instant),
+  l: () => setTab(store.get().tab === "explain" ? "setup" : "explain"),
+  q: () => app.setQuiz(!quiz.on),
+};
+
+function onKey(e: KeyboardEvent): void {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (guide.isOpen()) {
+    if (k === "Escape") guide.close();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "z" || k === "y")) {
+    e.preventDefault();
+    return undo(k === "y" || e.shiftKey);
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === "Escape" && menu.open) {
+    menu.open = false;
+    return;
+  }
+  const tag = (e.target as HTMLElement | null)?.tagName ?? "";
+  if (k === " ") {
+    if (SPACE_OWNERS.includes(tag)) return;
+    e.preventDefault();
+    if (!e.repeat) togglePlay();
+    return;
+  }
+  // sliders only need the arrow family; every other shortcut still works on them
+  if (tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && SLIDER_KEYS.includes(k))) return;
+  // number keys answer a two-way quiz question
+  if (quiz.current?.kind === "choice" && !quiz.result && (k === "1" || k === "2")) {
+    e.preventDefault();
+    return coach.answered(() => quiz.answerChoice(k === "1" ? 0 : 1));
+  }
+  const act = shortcuts[k];
+  if (!act) return;
+  e.preventDefault();
+  act();
+}
+
+/* ===== start ===== */
 function init(): void {
-  const startMode = loadFromURL();
-  buildShell();
-  document.documentElement.setAttribute("data-theme", store.get().theme);
-  wireGrid();
-  wireKeys();
-  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) setInstant(true);
-  showMode(startMode);
+  wireBoard(
+    app,
+    gridCanvas,
+    (cell) => coach.answered(() => quiz.answerCell(cell)),
+    (text) => (hintEl.textContent = text ?? ctrl().hint()),
+  );
+  window.addEventListener("keydown", onKey);
+  // a mouse click should not leave a button holding the keyboard, or Space would
+  // press that button again instead of playing
+  document.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (e.detail > 0) target?.closest<HTMLElement>("button, summary")?.blur();
+    if (menu.open && target && !menu.contains(target)) menu.open = false;
+  });
+  window.addEventListener("hashchange", () => {
+    if (!location.hash) return;
+    coach.exit();
+    app.setQuiz(false);
+    const mode = tryState(location.hash, true);
+    if (!mode) return app.toast("That link is damaged, so nothing was changed.");
+    setTheme(store.get().theme);
+    showMode(mode);
+    remember();
+  });
+  window.addEventListener("pagehide", saveNow);
+
+  // what you had last time first, then a share link on top of it
+  if (saved.path) tryState(saved.path, false);
+  path.unlockDims(); // an empty board should still fit whatever screen this is
+  if (saved.sort) tryState(saved.sort, false);
+  let mode: Mode = saved.mode === "sort" ? "sort" : "path";
+  if (location.hash.length > 1) {
+    const linked = tryState(location.hash, true);
+    if (linked) mode = linked;
+    else app.toast("That link is damaged, so it could not be opened.");
+  }
+  const firstVisit = !saved.path && !location.hash;
+
+  setTheme(store.get().theme);
+  setTab(store.get().tab);
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) app.setInstant(true);
+  showMode(mode);
+  if (firstVisit) {
+    // give newcomers something worth pressing Play on
+    path.generateMaze();
+    app.boardEdited();
+  }
 
   if (window.ResizeObserver) {
     let pending = false;
-    const ro = new ResizeObserver(() => {
+    new ResizeObserver(() => {
       if (pending) return;
       pending = true;
       requestAnimationFrame(() => {
         pending = false;
         resizeActive();
       });
-    });
-    ro.observe(stage);
+    }).observe(stage);
   }
-  window.addEventListener("hashchange", () => {
-    if (!share.parse(location.hash)) return;
-    if (currentTut) exitTutorial();
-    const mode = loadFromURL();
-    themeSelEl.value = store.get().theme;
-    setTheme(store.get().theme);
-    showMode(mode);
-  });
-  window.addEventListener("resize", () => player.requestRender());
-  requestAnimationFrame(resizeActive);
 }
 
 init();
