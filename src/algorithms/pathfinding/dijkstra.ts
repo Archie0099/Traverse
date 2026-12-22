@@ -46,6 +46,7 @@ export const dijkstra: PathfindingAlgorithm = {
   id: "dijkstra",
   name: "Dijkstra",
   usesWeights: true,
+  guarantee: "lowest-cost",
   pseudocode,
   lineNotes,
   info: {

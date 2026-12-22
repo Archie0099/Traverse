@@ -42,6 +42,7 @@ export const greedy: PathfindingAlgorithm = {
   id: "greedy",
   name: "Greedy",
   usesWeights: false,
+  guarantee: "none",
   pseudocode,
   lineNotes,
   info: {

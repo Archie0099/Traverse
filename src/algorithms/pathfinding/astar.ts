@@ -47,6 +47,7 @@ export const astar: PathfindingAlgorithm = {
   id: "astar",
   name: "A*",
   usesWeights: true,
+  guarantee: "lowest-cost",
   pseudocode,
   lineNotes,
   info: {

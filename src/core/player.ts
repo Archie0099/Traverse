@@ -57,6 +57,7 @@ export class Player {
     this.lastT = t;
     const c = this.hooks.getController();
     if (this.playing) {
+      c.prepare(); // an edit or resize mid-run drops the old run, so rebuild it rather than stall
       if (c.isComplete()) {
         this.setPlaying(false);
       } else {

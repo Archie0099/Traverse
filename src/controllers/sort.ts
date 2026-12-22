@@ -166,7 +166,7 @@ export class SortController implements Controller {
       const t1 = performance.now();
       if (tk === this.tracks[0]) this.computeMsA = t1 - t0;
     }
-    this._total = this.tracks.reduce((m, tk) => Math.max(m, tk.ops.length), 0);
+    this._total = this.tracks.reduce((m, tk) => Math.max(m, this.race ? tk.ops.filter(isCounted).length : tk.ops.length), 0);
     this.dirty = false;
     this.seekStart();
   }
@@ -207,7 +207,7 @@ export class SortController implements Controller {
     let maxC = 0;
     for (let idx = 0; idx < this.tracks.length; idx++) {
       const tk = this.tracks[idx];
-      const c1 = Math.min(tk.ops.length, tk.cursor + n);
+      const c1 = this.race ? advanceCounted(tk, n) : Math.min(tk.ops.length, tk.cursor + n);
       for (let k = tk.cursor; k < c1; k++) this.applyOp(tk, tk.ops[k], t, live);
       tk.cursor = c1;
       if (c1 >= tk.ops.length && !tk.done) {
@@ -220,7 +220,8 @@ export class SortController implements Controller {
         tk.cmpB = -1;
         if (live) this.pendingBursts.push(idx);
       }
-      if (tk.cursor > maxC) maxC = tk.cursor;
+      const pos = this.race ? tk.comp + tk.swaps : tk.cursor;
+      if (pos > maxC) maxC = pos;
     }
     this._cursor = maxC;
   }
@@ -315,7 +316,7 @@ export class SortController implements Controller {
         const lose = win === A ? B : A;
         result = `${win.name} won - ${fmtInt(win.doneOps)} vs ${fmtInt(lose.doneOps)} ops.`;
       }
-    } else if (A && B) {
+    } else if (A && B && this._cursor > 0) {
       result = "Racing…";
     }
     return [
@@ -478,6 +479,21 @@ export class SortController implements Controller {
     if (tk.cmpA >= 0 && tk.cmpA < n) cap(tk.cmpA);
     if (tk.cmpB >= 0 && tk.cmpB < n) cap(tk.cmpB);
   }
+}
+
+/** Pivot marks are bookkeeping: the scoreboard does not count them as operations. */
+const isCounted = (op: SortOp): boolean => op.t !== "pivot" && op.t !== "unpivot";
+
+/**
+ * Op index after `n` more counted operations. In a race both tracks must spend
+ * time only on operations the scoreboard counts, otherwise the track that finishes
+ * first on screen could be declared the loser.
+ */
+function advanceCounted(tk: Track, n: number): number {
+  let k = tk.cursor;
+  while (k < tk.ops.length && n > 0) if (isCounted(tk.ops[k++])) n--;
+  while (k < tk.ops.length && !isCounted(tk.ops[k])) k++;
+  return k;
 }
 
 function gradientCss(): string {

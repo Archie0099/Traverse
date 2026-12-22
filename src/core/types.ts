@@ -109,6 +109,8 @@ export interface PathfindingAlgorithm {
   lineNotes: string[];
   /** Whether the algorithm respects cell weights (teaching invariant). */
   usesWeights: boolean;
+  /** What the returned route is guaranteed to be, so the UI never oversells it. */
+  guarantee: "fewest-cells" | "lowest-cost" | "none";
   run(p: PathProblem): PathRun;
 }
 

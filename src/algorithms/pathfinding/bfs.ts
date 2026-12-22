@@ -31,6 +31,7 @@ export const bfs: PathfindingAlgorithm = {
   id: "bfs",
   name: "BFS",
   usesWeights: false,
+  guarantee: "fewest-cells",
   pseudocode,
   lineNotes,
   info: {

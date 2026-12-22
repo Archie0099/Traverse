@@ -362,7 +362,7 @@ details.keys[open] > summary {
 .group {
   margin-bottom: 18px;
 }
-.group:last-child {
+.panel > .group:last-child {
   margin-bottom: 0;
 }
 .group.hidden {

@@ -31,6 +31,7 @@ export const bidir: PathfindingAlgorithm = {
   id: "bidir",
   name: "Bidirectional",
   usesWeights: false,
+  guarantee: "fewest-cells",
   pseudocode,
   lineNotes,
   info: {

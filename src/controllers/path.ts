@@ -6,6 +6,7 @@ import type {
   Cell,
   PathRun,
   PathProblem,
+  PathfindingAlgorithm,
 } from "../core/types";
 import { DURATIONS, WEIGHT } from "../core/constants";
 import { clamp, easeOut } from "../core/util/easing";
@@ -18,6 +19,12 @@ import { makeRng, randomSeed } from "../core/util/rng";
 import { PATH_BY_ID, PATH_ALGOS } from "../algorithms/pathfinding";
 import { MAZES } from "../algorithms/pathfinding/maze";
 import { dirsFor, makeGrid } from "../algorithms/pathfinding/util";
+
+const ROUTE_LABEL: Record<PathfindingAlgorithm["guarantee"], string> = {
+  "fewest-cells": "Route (fewest cells)",
+  "lowest-cost": "Route (lowest cost)",
+  none: "Route found (not always shortest)",
+};
 
 export type Brush = "wall" | "weight" | "erase";
 type Drag = "start" | "end" | "paint" | null;
@@ -54,10 +61,13 @@ export class PathController implements Controller {
 
   private visitT: number[][] = [];
   private visitRatio: number[][] = [];
+  /** Distinct cells expanded after k visit steps (Bidirectional can touch a cell from both sides). */
+  private distinctVisits = new Uint32Array(1);
   private pathT: number[] = [];
 
   private drag: Drag = null;
   private lastCell: Cell | null = null;
+  private dragChanged = false;
   hover: Cell | null = null;
 
   private particles = new Particles();
@@ -83,8 +93,9 @@ export class PathController implements Controller {
   private layout(w: number, h: number): void {
     this.cssW = w;
     this.cssH = h;
-    if (this.fixedDims && this.rows > 0 && this.cols > 0) {
-      // dimensions came from a shared link - keep them, just refit cell size
+    if (this.rows > 0 && this.cols > 0 && (this.fixedDims || this.hasContent() || this._cursor > 0)) {
+      // a shared board, a painted board or a run in progress must survive a resize:
+      // keep its dimensions and just refit the cell size
       const cell = Math.min(w / this.cols, h / this.rows);
       this.cell = cell;
       this.offX = (w - this.cols * cell) / 2;
@@ -103,6 +114,20 @@ export class PathController implements Controller {
       this.rows = rows;
       this.buildGrid();
     }
+  }
+
+  /** True once the user has something on the board worth keeping. */
+  private hasContent(): boolean {
+    return this.walls.some((row) => row.includes(true)) || this.weights.some((row) => row.some((w) => w > 1));
+  }
+
+  /** Drop any locked or painted dimensions and refit the grid to the viewport. */
+  private refit(): void {
+    this.fixedDims = false;
+    this.walls = makeGrid(this.rows, this.cols, () => false);
+    this.weights = makeGrid(this.rows, this.cols, () => 1);
+    this._cursor = 0;
+    this.layout(this.cssW, this.cssH);
   }
 
   private buildGrid(): void {
@@ -174,6 +199,12 @@ export class PathController implements Controller {
     this.cost = cost;
     this.result = res;
     this._total = res.order.length + res.path.length;
+    const touched = new Set<number>();
+    this.distinctVisits = new Uint32Array(res.order.length + 1);
+    res.order.forEach((s, i) => {
+      touched.add(s.r * this.cols + s.c);
+      this.distinctVisits[i + 1] = touched.size;
+    });
     this.dirty = false;
     this.seekStart();
   }
@@ -234,12 +265,20 @@ export class PathController implements Controller {
   activeLine(): number {
     if (!this.result || this._cursor <= 0) return -1;
     const ord = this.result.order;
+    if (this.endedWithoutRoute()) return this.algo.pseudocode.length - 1; // "return no path"
     if (this._cursor <= ord.length) return ord[this._cursor - 1].line;
     return ord.length ? ord[ord.length - 1].line : -1;
   }
 
+  private endedWithoutRoute(): boolean {
+    return this.isComplete() && !this.result?.found;
+  }
+
   narration(): string {
     if (!this.result || this._cursor <= 0) return "Press play, step, or scrub to watch the search unfold.";
+    if (this.endedWithoutRoute()) {
+      return "No route exists: every cell reachable from the start has been explored and the goal is not one of them.";
+    }
     const ord = this.result.order;
     const notes = this.algo.lineNotes;
     if (this._cursor <= ord.length) {
@@ -248,7 +287,7 @@ export class PathController implements Controller {
       return `(${step.r}, ${step.c}) - ${note}`;
     }
     const k = this._cursor - ord.length;
-    return `Tracing the route back from the goal: cell ${k} of ${this.result.path.length}.`;
+    return `Drawing the finished route from start to goal: cell ${k} of ${this.result.path.length}.`;
   }
 
   info(): AlgorithmInfo {
@@ -270,7 +309,7 @@ export class PathController implements Controller {
       ];
     }
     const oLen = res.order.length;
-    const visited = fmtInt(Math.min(this._cursor, oLen));
+    const visited = fmtInt(this.distinctVisits[Math.min(this._cursor, oLen)]);
     const complete = this.isComplete();
     const length = complete ? (res.found ? fmtInt(res.path.length) : "none") : fmtInt(Math.max(0, this._cursor - oLen));
     const cost = complete && res.found ? fmtInt(this.cost) : "-";
@@ -290,7 +329,7 @@ export class PathController implements Controller {
       { kind: "square", color: "var(--wall)", label: "Wall" },
       { kind: "square", color: "rgba(245,176,90,0.7)", label: `Weight ×${WEIGHT}` },
       { kind: "gradient", color: gradientCss(), label: "Explored (by order)" },
-      { kind: "line", color: "var(--beam)", label: "Shortest path" },
+      { kind: "line", color: "var(--beam)", label: ROUTE_LABEL[this.algo.guarantee] },
     ];
   }
 
@@ -300,9 +339,14 @@ export class PathController implements Controller {
 
   /* ---------- interaction ---------- */
 
-  cellAt(px: number, py: number): Cell | null {
-    const c = Math.floor((px - this.offX) / this.cell);
-    const r = Math.floor((py - this.offY) / this.cell);
+  /** Cell under a canvas point. With `clampToGrid`, points outside snap to the nearest edge cell. */
+  cellAt(px: number, py: number, clampToGrid = false): Cell | null {
+    let c = Math.floor((px - this.offX) / this.cell);
+    let r = Math.floor((py - this.offY) / this.cell);
+    if (clampToGrid) {
+      c = clamp(c, 0, this.cols - 1);
+      r = clamp(r, 0, this.rows - 1);
+    }
     if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) return null;
     return { r, c };
   }
@@ -319,7 +363,8 @@ export class PathController implements Controller {
     else if (this.isEnd(cell.r, cell.c)) this.drag = "end";
     else this.drag = "paint";
     this.lastCell = cell;
-    return this.applyDrag(cell);
+    this.dragChanged = this.applyDrag(cell);
+    return this.dragChanged;
   }
 
   applyDrag(cell: Cell): boolean {
@@ -363,17 +408,25 @@ export class PathController implements Controller {
   isDragging(): boolean {
     return this.drag !== null;
   }
-  pointerUp(): void {
+  /** Ends the drag. Returns true if anything on the board changed during it. */
+  pointerUp(): boolean {
+    const changed = this.dragChanged;
     this.drag = null;
     this.lastCell = null;
+    this.dragChanged = false;
+    return changed;
   }
   moveTo(cell: Cell): boolean {
     if (!this.drag) return false;
-    if (!this.lastCell || this.lastCell.r !== cell.r || this.lastCell.c !== cell.c) {
-      this.lastCell = cell;
-      return this.applyDrag(cell);
-    }
-    return false;
+    const from = this.lastCell ?? cell;
+    if (from.r === cell.r && from.c === cell.c) return false;
+    this.lastCell = cell;
+    let changed = false;
+    // a fast pointer skips cells between events, so fill in the line it travelled
+    const route = this.drag === "paint" ? cellsBetween(from, cell) : [cell];
+    for (const step of route) changed = this.applyDrag(step) || changed;
+    this.dragChanged ||= changed;
+    return changed;
   }
 
   /* ---------- board ops ---------- */
@@ -384,11 +437,8 @@ export class PathController implements Controller {
   }
 
   generateMaze(): void {
-    // a maze should fill the natural viewport grid, not a locked shared/tutorial size
-    if (this.fixedDims) {
-      this.fixedDims = false;
-      this.layout(this.cssW, this.cssH);
-    }
+    // a maze should fill the natural viewport grid, not a locked or outgrown size
+    this.refit();
     const gen = MAZES[this.mazeId] ?? MAZES.division;
     const rng = makeRng(this.seed);
     const { walls, weights } = gen.generate(this.rows, this.cols, rng);
@@ -410,13 +460,8 @@ export class PathController implements Controller {
   }
 
   clearBoard(): void {
-    // a fresh board returns to the natural viewport grid if dims were locked
-    if (this.fixedDims) {
-      this.fixedDims = false;
-      this.layout(this.cssW, this.cssH);
-    }
-    this.walls = makeGrid(this.rows, this.cols, () => false);
-    this.weights = makeGrid(this.rows, this.cols, () => 1);
+    // a fresh board returns to the natural viewport grid
+    this.refit();
     this.clearRun();
   }
 
@@ -441,6 +486,20 @@ export class PathController implements Controller {
       end: this.end,
       walls: this.walls,
       weights: this.weights,
+    };
+  }
+
+  /** Full copy of the board, for restoring it later (a tutorial borrows the grid). */
+  saveBoard(): () => void {
+    const { rows, cols, algoId, diagonal, fixedDims } = this;
+    const start = { ...this.start };
+    const end = { ...this.end };
+    const walls = this.walls.map((row) => row.slice());
+    const weights = this.weights.map((row) => row.slice());
+    return () => {
+      if (!rows || !cols) return;
+      this.loadBoard(rows, cols, start, end, walls, weights, algoId, diagonal);
+      this.fixedDims = fixedDims;
     };
   }
 
@@ -652,6 +711,30 @@ export class PathController implements Controller {
     }
     ctx.restore();
   }
+}
+
+/** Cells from `a` (exclusive) to `b` (inclusive), moving one row or column at a time so walls never leak. */
+export function cellsBetween(a: Cell, b: Cell): Cell[] {
+  const out: Cell[] = [];
+  const dr = Math.abs(b.r - a.r);
+  const dc = Math.abs(b.c - a.c);
+  const sr = Math.sign(b.r - a.r);
+  const sc = Math.sign(b.c - a.c);
+  let { r, c } = a;
+  let doneR = 0;
+  let doneC = 0;
+  while (doneR < dr || doneC < dc) {
+    // advance along whichever axis is furthest behind the ideal line
+    if (doneC >= dc || (doneR < dr && (doneR + 0.5) * dc < (doneC + 0.5) * dr)) {
+      r += sr;
+      doneR++;
+    } else {
+      c += sc;
+      doneC++;
+    }
+    out.push({ r, c });
+  }
+  return out;
 }
 
 function gradientCss(): string {

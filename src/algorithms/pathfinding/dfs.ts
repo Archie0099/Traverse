@@ -11,7 +11,7 @@ const pseudocode = [
   "    if cell = goal: return path",
   "    for each neighbour n of cell:",
   "      if n is walkable and not seen:",
-  "        if parent[n] unset: parent[n] ← cell",
+  "        parent[n] ← cell",
   "        frontier.push(n)",
   "  return no path",
 ];
@@ -26,7 +26,7 @@ const lineNotes = [
   "If it's the goal, stop - DFS found a route (not the shortest).",
   "Look at each neighbouring cell.",
   "Skip walls and cells already settled.",
-  "Record where we first reached it, keeping the earliest parent.",
+  "Remember we came from this cell. The newest push is popped first, so it owns the link.",
   "Push it on top of the stack to explore next.",
   "If the stack empties first, no path exists.",
 ];
@@ -35,6 +35,7 @@ export const dfs: PathfindingAlgorithm = {
   id: "dfs",
   name: "DFS",
   usesWeights: false,
+  guarantee: "none",
   pseudocode,
   lineNotes,
   info: {
@@ -67,7 +68,7 @@ export const dfs: PathfindingAlgorithm = {
         const nr = cur.r + dirs[i][0];
         const nc = cur.c + dirs[i][1];
         if (nr < 0 || nc < 0 || nr >= rows || nc >= cols || walls[nr][nc] || seen[nr][nc]) continue;
-        if (!prev[nr][nc]) prev[nr][nc] = cur;
+        prev[nr][nc] = cur; // the newest copy on the stack is the one that gets popped
         stack.push({ r: nr, c: nc });
       }
     }

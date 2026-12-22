@@ -71,7 +71,7 @@ let tutBackBtn: HTMLButtonElement;
 let tutNextBtn: HTMLButtonElement;
 let currentTut: Tutorial | null = null;
 let stepIdx = 0;
-let tutPinnedPath = false; // did the current tutorial pin the path grid via loadPath?
+let restoreAfterTut: (() => void) | null = null; // puts back whatever the tutorial borrowed
 
 /* ===== player ===== */
 const player = new Player({
@@ -277,7 +277,7 @@ function buildShell(): void {
   tutListEl = h("div", { class: "tut-list" });
   const modal = h(
     "div",
-    { class: "modal", role: "dialog", "aria-label": "Guided tutorials" },
+    { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Guided tutorials" },
     h(
       "div",
       { class: "modal-head" },
@@ -607,6 +607,10 @@ function resizeActive(): void {
 }
 
 function switchMode(m: "path" | "sort"): void {
+  if (m !== store.get().mode) showMode(m); // the tab you are already on should not reset your run
+}
+
+function showMode(m: "path" | "sort"): void {
   player.pause();
   store.set({ mode: m });
   const isPath = m === "path";
@@ -669,10 +673,10 @@ function buildShareURL(): string {
   return share.serialize(state);
 }
 
+let shareTimer = 0;
 async function shareNow(btn: HTMLButtonElement): Promise<void> {
   history.replaceState(null, "", "#" + buildShareURL());
   const label = btn.querySelector("span");
-  const old = label?.textContent ?? "Share";
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(location.href);
@@ -683,8 +687,9 @@ async function shareNow(btn: HTMLButtonElement): Promise<void> {
   } catch {
     if (label) label.textContent = "Link in URL";
   }
-  window.setTimeout(() => {
-    if (label) label.textContent = old;
+  window.clearTimeout(shareTimer);
+  shareTimer = window.setTimeout(() => {
+    if (label) label.textContent = "Share";
   }, 1500);
 }
 
@@ -740,7 +745,6 @@ const director: Director = {
     if (!store.get().learn) setLearn(true);
   },
   loadPath(o): void {
-    tutPinnedPath = true;
     path.loadBoard(
       o.rows,
       o.cols,
@@ -751,17 +755,19 @@ const director: Director = {
       o.algo,
       o.diagonal ?? false,
     );
-    switchMode("path");
+    showMode("path");
   },
   loadSort(o): void {
     sort.loadState(o.size, o.seed, o.algoA, o.algoB ?? o.algoA, o.race ?? false);
-    switchMode("sort");
+    showMode("sort");
   },
   play(): void {
     player.play();
   },
 };
 
+let guideOpener: HTMLElement | null = null;
+let usingKeyboard = false; // was the last input a key press? (decides whether to hand focus back)
 function openGuide(): void {
   mount(
     tutListEl,
@@ -774,15 +780,36 @@ function openGuide(): void {
       ),
     ),
   );
+  guideOpener = document.activeElement as HTMLElement | null;
   tutBackdrop.classList.remove("hidden");
+  tutListEl.querySelector<HTMLElement>("button")?.focus();
 }
 function closeGuide(): void {
   tutBackdrop.classList.add("hidden");
+  if (usingKeyboard) guideOpener?.focus();
+  guideOpener = null;
+}
+/** Keep Tab inside the open guide. */
+function trapTab(e: KeyboardEvent): void {
+  const items = [...tutBackdrop.querySelectorAll<HTMLElement>("button")];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  e.preventDefault();
+  items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
 }
 function startTutorial(t: Tutorial): void {
+  if (!currentTut) {
+    const { mode, learn } = store.get();
+    const putBoardBack = path.saveBoard();
+    const s = sort.snapshot();
+    restoreAfterTut = () => {
+      putBoardBack();
+      sort.loadState(s.size, s.seed, s.algoA, s.algoB, s.race);
+      if (store.get().learn !== learn) setLearn(learn);
+      showMode(mode);
+    };
+  }
   currentTut = t;
   stepIdx = 0;
-  tutPinnedPath = false;
   closeGuide();
   tutPanel.classList.remove("hidden");
   showStep();
@@ -815,22 +842,20 @@ function exitTutorial(): void {
   currentTut = null;
   tutPanel.classList.add("hidden");
   player.pause();
-  // only restore viewport auto-fit if THIS tutorial pinned the grid; a sort tutorial
-  // must not discard a board pinned by a shared link
-  if (tutPinnedPath) path.unlockDims();
-  tutPinnedPath = false;
+  restoreAfterTut?.();
+  restoreAfterTut = null;
 }
 
 /* ===== pointer (grid painting) ===== */
-function gridPoint(e: PointerEvent) {
+function gridPoint(e: PointerEvent, clampToGrid = false) {
   const rect = gridCanvas.getBoundingClientRect();
-  return path.cellAt(e.clientX - rect.left, e.clientY - rect.top);
+  return path.cellAt(e.clientX - rect.left, e.clientY - rect.top, clampToGrid);
 }
 function wireGrid(): void {
   // only the pointer that began the drag may continue/finish it (ignore extra touches)
   let activePointerId: number | null = null;
   gridCanvas.addEventListener("pointerdown", (e) => {
-    if (!e.isPrimary || store.get().mode !== "path") return;
+    if (!e.isPrimary || e.button !== 0 || store.get().mode !== "path") return;
     const cell = gridPoint(e);
     if (!cell) return;
     try {
@@ -846,7 +871,8 @@ function wireGrid(): void {
   gridCanvas.addEventListener("pointermove", (e) => {
     if (store.get().mode !== "path") return;
     if (path.isDragging() && activePointerId !== null && e.pointerId !== activePointerId) return;
-    const cell = gridPoint(e);
+    if (path.isDragging() && e.buttons === 0) return end(e); // the release happened somewhere we could not see
+    const cell = gridPoint(e, path.isDragging());
     if (!cell) {
       if (path.hover) {
         path.hover = null;
@@ -862,12 +888,10 @@ function wireGrid(): void {
       player.requestRender();
     }
   });
-  const end = (e: PointerEvent) => {
+  const end = (e: PointerEvent): void => {
     if (activePointerId !== null && e.pointerId !== activePointerId) return; // not the owning pointer
-    if (path.isDragging()) {
-      path.pointerUp();
-      player.refresh();
-    }
+    // a click that changed nothing must not throw away a finished run
+    if (path.isDragging() && path.pointerUp()) player.refresh();
     activePointerId = null;
     try {
       gridCanvas.releasePointerCapture(e.pointerId);
@@ -886,7 +910,18 @@ function wireGrid(): void {
 }
 
 /* ===== keyboard ===== */
+/** Tags that need Space for themselves when reached with the keyboard. */
+const SPACE_OWNERS = ["BUTTON", "SUMMARY", "SELECT", "TEXTAREA"];
+const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+
 function wireKeys(): void {
+  // a mouse click should not leave a control holding the keyboard, or Space would
+  // press that control again instead of playing
+  window.addEventListener("keydown", () => (usingKeyboard = true), true);
+  window.addEventListener("pointerdown", () => (usingKeyboard = false), true);
+  document.addEventListener("click", (e) => {
+    if (e.detail > 0) (e.target as HTMLElement | null)?.closest<HTMLElement>("button, summary")?.blur();
+  });
   window.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // while the Guide modal is open, isolate it: Escape closes it, other keys do nothing
@@ -894,14 +929,15 @@ function wireKeys(): void {
       if (e.key === "Escape") {
         e.preventDefault();
         closeGuide();
-      }
+      } else if (e.key === "Tab") trapTab(e);
       return;
     }
     const tag = (e.target as HTMLElement | null)?.tagName ?? "";
-    const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     const k = e.key;
+    // sliders only need the arrow family; every other shortcut still works on them
+    const typing = tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && SLIDER_KEYS.includes(k));
     if (k === " " || k === "Spacebar") {
-      if (tag === "BUTTON" || typing) return;
+      if (SPACE_OWNERS.includes(tag)) return;
       e.preventDefault();
       if (e.repeat) return; // ignore key-repeat so holding Space doesn't spam play/pause
       player.toggle();
@@ -945,7 +981,7 @@ function init(): void {
   wireGrid();
   wireKeys();
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) setInstant(true);
-  switchMode(startMode);
+  showMode(startMode);
 
   if (window.ResizeObserver) {
     let pending = false;
@@ -959,6 +995,14 @@ function init(): void {
     });
     ro.observe(stage);
   }
+  window.addEventListener("hashchange", () => {
+    if (!share.parse(location.hash)) return;
+    if (currentTut) exitTutorial();
+    const mode = loadFromURL();
+    themeSelEl.value = store.get().theme;
+    setTheme(store.get().theme);
+    showMode(mode);
+  });
   window.addEventListener("resize", () => player.requestRender());
   requestAnimationFrame(resizeActive);
 }
