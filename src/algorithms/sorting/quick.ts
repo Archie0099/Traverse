@@ -50,7 +50,7 @@ export const quick: SortingAlgorithm = {
       if (lo >= hi) return;
       const pivot = a[hi];
       const span: [number, number] = [lo, hi];
-      ops.push({ t: "pivot", i: hi, line: 2, lineFrom: 1, span });
+      ops.push({ t: "pivot", i: hi, line: 2, lineFrom: 1, lineTo: 3, span });
       let i = lo;
       for (let j = lo; j < hi; j++) {
         ops.push({ t: "cmp", i: j, j: hi, line: 5, lineFrom: 4, span });

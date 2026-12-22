@@ -46,13 +46,15 @@ export const comb: SortingAlgorithm = {
     const n = a.length;
     let gap = n;
     let sorted = false;
+    let first = true;
     while (gap > 1 || !sorted) {
       gap = Math.max(1, Math.floor(gap / 1.3));
       sorted = true;
       for (let i = 0; i + gap < n; i++) {
-        ops.push({ t: "cmp", i, j: i + gap, line: 7, lineFrom: 6 });
+        ops.push({ t: "cmp", i, j: i + gap, line: 7, lineFrom: i > 0 ? 6 : first ? 1 : 3 });
+        first = false;
         if (a[i] > a[i + gap]) {
-          ops.push({ t: "swap", i, j: i + gap, line: 8 });
+          ops.push({ t: "swap", i, j: i + gap, line: 8, lineTo: 9 });
           const x = a[i];
           a[i] = a[i + gap];
           a[i + gap] = x;

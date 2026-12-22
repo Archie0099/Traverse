@@ -68,12 +68,12 @@ export const merge: SortingAlgorithm = {
         const left = a[i] <= a[j];
         const pair = { i, j };
         merged.push(left ? a[i++] : a[j++]);
-        ops.push({ t: "cmp", ...pair, line: left ? 7 : 8, lineFrom: 6, span: [lo, hi - 1], buffer: merged.slice() });
+        ops.push({ t: "cmp", ...pair, line: left ? 7 : 8, lineFrom: merged.length > 1 ? 6 : 5, span: [lo, hi - 1], buffer: merged.slice() });
       }
       while (i < mid) merged.push(a[i++]);
       while (j < hi) merged.push(a[j++]);
       for (let m = 0; m < merged.length; m++) {
-        ops.push({ t: "set", i: lo + m, v: merged[m], line: 12, lineFrom: 11, span: [lo, hi - 1], buffer: merged.slice(m + 1) });
+        ops.push({ t: "set", i: lo + m, v: merged[m], line: 12, lineFrom: m > 0 ? 11 : 9, span: [lo, hi - 1], buffer: merged.slice(m + 1) });
         a[lo + m] = merged[m];
       }
     };

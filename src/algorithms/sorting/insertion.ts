@@ -49,9 +49,9 @@ export const insertion: SortingAlgorithm = {
       const key = a[i];
       let j = i - 1;
       while (j >= 0) {
-        ops.push({ t: "cmp", i: j, j: j + 1, line: 4, held: key, hole: j + 1, span: [0, i] });
+        ops.push({ t: "cmp", i: j, j: j + 1, line: 4, lineFrom: j === i - 1 ? 1 : 4, held: key, hole: j + 1, span: [0, i] });
         if (a[j] > key) {
-          ops.push({ t: "set", i: j + 1, v: a[j], line: 5, held: key, hole: j, span: [0, i] });
+          ops.push({ t: "set", i: j + 1, v: a[j], line: 5, lineTo: 6, held: key, hole: j, span: [0, i] });
           a[j + 1] = a[j];
           j--;
         } else {

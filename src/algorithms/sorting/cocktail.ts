@@ -59,9 +59,9 @@ export const cocktail: SortingAlgorithm = {
     while (lo < hi) {
       let sw = false;
       for (let j = lo; j < hi; j++) {
-        ops.push({ t: "cmp", i: j, j: j + 1, line: 5, lineFrom: 4, span: [lo, hi] });
+        ops.push({ t: "cmp", i: j, j: j + 1, line: 5, lineFrom: j > lo ? 4 : lo > 0 ? 2 : 1, span: [lo, hi] });
         if (a[j] > a[j + 1]) {
-          ops.push({ t: "swap", i: j, j: j + 1, line: 6, span: [lo, hi] });
+          ops.push({ t: "swap", i: j, j: j + 1, line: 6, lineTo: 7, span: [lo, hi] });
           const x = a[j];
           a[j] = a[j + 1];
           a[j + 1] = x;
@@ -70,9 +70,9 @@ export const cocktail: SortingAlgorithm = {
       }
       hi--;
       for (let j = hi; j > lo; j--) {
-        ops.push({ t: "cmp", i: j - 1, j, line: 10, lineFrom: 9, span: [lo, hi] });
+        ops.push({ t: "cmp", i: j - 1, j, line: 10, lineFrom: j === hi ? 8 : 9, span: [lo, hi] });
         if (a[j - 1] > a[j]) {
-          ops.push({ t: "swap", i: j - 1, j, line: 11, span: [lo, hi] });
+          ops.push({ t: "swap", i: j - 1, j, line: 11, lineTo: 12, span: [lo, hi] });
           const x = a[j - 1];
           a[j - 1] = a[j];
           a[j] = x;

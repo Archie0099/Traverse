@@ -48,7 +48,7 @@ export const selection: SortingAlgorithm = {
     for (let i = 0; i < n; i++) {
       let m = i;
       for (let j = i + 1; j < n; j++) {
-        ops.push({ t: "cmp", i: m, j, line: 4, lineFrom: 3, span: [i, n - 1] });
+        ops.push({ t: "cmp", i: m, j, line: 4, lineFrom: j === i + 1 ? 1 : 3, lineTo: a[j] < a[m] ? 5 : 4, span: [i, n - 1] });
         if (a[j] < a[m]) m = j;
       }
       if (m !== i) {

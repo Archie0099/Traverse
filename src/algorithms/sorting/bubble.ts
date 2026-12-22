@@ -44,9 +44,9 @@ export const bubble: SortingAlgorithm = {
       let sw = false;
       for (let j = 0; j < n - 1 - i; j++) {
         const span: [number, number] = [0, n - 1 - i];
-        ops.push({ t: "cmp", i: j, j: j + 1, line: 4, lineFrom: 3, span });
+        ops.push({ t: "cmp", i: j, j: j + 1, line: 4, lineFrom: j === 0 ? 1 : 3, span });
         if (a[j] > a[j + 1]) {
-          ops.push({ t: "swap", i: j, j: j + 1, line: 5, span });
+          ops.push({ t: "swap", i: j, j: j + 1, line: 5, lineTo: 6, span });
           const x = a[j];
           a[j] = a[j + 1];
           a[j + 1] = x;

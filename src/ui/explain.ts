@@ -53,10 +53,10 @@ export function createExplain(app: App) {
     shown = sig;
     said.textContent = text;
     note.textContent = c.lineNote();
-    const from = c.activeLineFrom();
+    const [from, to] = c.activeSpan();
     lines.forEach((li, i) => {
       li.classList.toggle("active", i === line);
-      li.classList.toggle("passed", i >= from && i < line);
+      li.classList.toggle("passed", i >= from && i <= to && i !== line);
       if (i === line) li.setAttribute("aria-current", "step");
       else li.removeAttribute("aria-current");
     });

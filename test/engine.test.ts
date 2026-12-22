@@ -175,6 +175,24 @@ describe("heap", () => {
 });
 
 describe("sorting", () => {
+  it("nearly every pseudocode line lights up, and always in range", () => {
+    for (const a of SORT_ALGOS) {
+      const lit = new Set<number>();
+      for (const { id } of ORDERS) {
+        for (const op of a.gen(makeArray(40, 5, id))) {
+          const [from, to] = [op.lineFrom ?? op.line, op.lineTo ?? op.line];
+          expect(from).toBeGreaterThanOrEqual(0);
+          expect(from).toBeLessThanOrEqual(op.line);
+          expect(to).toBeGreaterThanOrEqual(op.line);
+          expect(to).toBeLessThan(a.pseudocode.length);
+          for (let i = from; i <= to; i++) lit.add(i);
+        }
+      }
+      // lines about recursion bookkeeping or stopping early have no operation of their own
+      expect(a.pseudocode.length - lit.size, `${a.id} lit ${[...lit].sort((x, y) => x - y)}`).toBeLessThanOrEqual(5);
+    }
+  });
+
   const play = (arr: number[], op: SortOp): void => {
     if (op.t === "swap") [arr[op.i], arr[op.j!]] = [arr[op.j!], arr[op.i]];
     if (op.t === "set") arr[op.i] = op.v!;

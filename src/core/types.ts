@@ -57,8 +57,8 @@ export interface Controller {
   pseudocode(): string[];
   /** Pseudocode line index active at the current cursor, or -1. */
   activeLine(): number;
-  /** First line of the block the current step runs through (equals activeLine for one-liners). */
-  activeLineFrom(): number;
+  /** First and last line the current step runs through (both equal activeLine for one-liners). */
+  activeSpan(): [number, number];
   /** Plain-language narration of the current step. */
   narration(): string;
   /** What the highlighted pseudocode line is for in general, or "" when nothing is highlighted. */
@@ -199,8 +199,9 @@ export interface SortOp {
   v?: number;
   /** Pseudocode line highlighted for this op. */
   line: number;
-  /** First line of the block this step runs through, when it covers more than one. */
+  /** First and last line this step runs through, when it covers more than `line` itself. */
   lineFrom?: number;
+  lineTo?: number;
   /** Value held outside the array while others shift (insertion and shell sort). */
   held?: number;
   /** Slot left empty by the held value. What the array still stores there is a leftover. */

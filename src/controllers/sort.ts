@@ -255,8 +255,10 @@ export class SortController implements Controller {
   activeLine(): number {
     return this._cursor > 0 ? (this.tracks[0]?.op?.line ?? -1) : -1;
   }
-  activeLineFrom(): number {
-    return this._cursor > 0 ? (this.tracks[0]?.op?.lineFrom ?? this.activeLine()) : -1;
+  activeSpan(): [number, number] {
+    const line = this.activeLine();
+    const op = line < 0 ? null : this.tracks[0]?.op;
+    return [op?.lineFrom ?? line, op?.lineTo ?? line];
   }
 
   narration(): string {

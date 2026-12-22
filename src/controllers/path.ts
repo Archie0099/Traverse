@@ -302,11 +302,11 @@ export class PathController implements Controller {
     if (l.routeShown > 0) return this.algo.pseudocode.findIndex((s) => s.includes("return path"));
     return l.lastOp.line;
   }
-  activeLineFrom(): number {
+  activeSpan(): [number, number] {
     const l = this.lane;
     const line = this.activeLine();
-    if (!l || line < 0 || this.noRoute() || l.routeShown > 0) return line;
-    return l.lastOp?.lineFrom ?? line;
+    const whole = !l || line < 0 || this.noRoute() || l.routeShown > 0;
+    return [whole ? line : (l.lastOp?.lineFrom ?? line), line];
   }
 
   narration(): string {

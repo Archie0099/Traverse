@@ -72,7 +72,7 @@ export const heap: SortingAlgorithm = {
         if (left >= hi) break;
         let child = left;
         if (child + 1 < hi) {
-          ops.push({ t: "cmp", i: child, j: child + 1, line: 9, lineFrom: 8, span: [0, hi - 1] });
+          ops.push({ t: "cmp", i: child, j: child + 1, line: 9, lineFrom: root === lo ? 6 : 7, span: [0, hi - 1] });
           if (a[child + 1] > a[child]) child++;
         }
         ops.push({ t: "cmp", i: root, j: child, line: 10, span: [0, hi - 1] });
@@ -92,7 +92,7 @@ export const heap: SortingAlgorithm = {
       sift(i, n);
     }
     for (let end = n - 1; end > 0; end--) {
-      ops.push({ t: "swap", i: 0, j: end, line: 4, lineFrom: 3, span: [0, end] });
+      ops.push({ t: "swap", i: 0, j: end, line: 4, lineFrom: 3, lineTo: 5, span: [0, end] });
       const x = a[0];
       a[0] = a[end];
       a[end] = x;

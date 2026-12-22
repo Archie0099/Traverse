@@ -42,11 +42,12 @@ export const gnome: SortingAlgorithm = {
     const n = a.length;
     let i = 1;
     while (i < n) {
-      ops.push({ t: "cmp", i: i - 1, j: i, line: 3, lineFrom: 2 });
-      if (a[i - 1] <= a[i]) {
+      const ordered = a[i - 1] <= a[i];
+      ops.push({ t: "cmp", i: i - 1, j: i, line: 3, lineFrom: ops.length ? 2 : 1, lineTo: ordered ? 4 : 3 });
+      if (ordered) {
         i++;
       } else {
-        ops.push({ t: "swap", i: i - 1, j: i, line: 6 });
+        ops.push({ t: "swap", i: i - 1, j: i, line: 6, lineFrom: 5, lineTo: 7 });
         const x = a[i - 1];
         a[i - 1] = a[i];
         a[i] = x;

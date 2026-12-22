@@ -62,9 +62,9 @@ export const shell: SortingAlgorithm = {
         const tmp = a[i];
         let j = i;
         while (j >= gp) {
-          ops.push({ t: "cmp", i: j - gp, j, line: 5, held: tmp, hole: j });
+          ops.push({ t: "cmp", i: j - gp, j, line: 5, lineFrom: j < i ? 5 : i > gp ? 3 : gi === gaps.length - 1 ? 1 : 2, held: tmp, hole: j });
           if (a[j - gp] > tmp) {
-            ops.push({ t: "set", i: j, v: a[j - gp], line: 6, held: tmp, hole: j - gp });
+            ops.push({ t: "set", i: j, v: a[j - gp], line: 6, lineTo: 7, held: tmp, hole: j - gp });
             a[j] = a[j - gp];
             j -= gp;
           } else {
