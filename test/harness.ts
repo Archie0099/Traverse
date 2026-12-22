@@ -28,10 +28,11 @@ export async function boot(hash = "", size = { w: 640, h: 480 }): Promise<App> {
   let onResize: (() => void) | null = null;
   const g = globalThis as unknown as Record<string, unknown>;
 
+  let calls = 0;
   const ctx = new Proxy(
     {},
     {
-      get: (_t, prop) => (prop === "measureText" ? () => ({ width: 0 }) : prop === "canvas" ? {} : () => ({ addColorStop() {} })),
+      get: (_t, prop) => (calls++, prop === "measureText" ? () => ({ width: 0 }) : prop === "canvas" ? {} : () => ({ addColorStop() {} })),
       set: () => true,
     },
   );
@@ -88,7 +89,7 @@ export async function boot(hash = "", size = { w: 640, h: 480 }): Promise<App> {
     return el;
   };
   const shared = (): URLSearchParams => {
-    $('button[aria-label="Copy a shareable link"]').click();
+    $('button[aria-label^="Share"]').click();
     return new URLSearchParams(location.hash.slice(1));
   };
   return {
@@ -96,7 +97,10 @@ export async function boot(hash = "", size = { w: 640, h: 480 }): Promise<App> {
     resize(w, h) {
       size.w = w;
       size.h = h;
+      calls = 0;
       onResize?.();
+      advance(16); // the observer's frame: the canvas must already be redrawn when it ends
+      if (calls < 20) throw new Error("the stage was left blank after a resize");
       advance(50);
     },
     $,

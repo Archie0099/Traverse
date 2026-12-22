@@ -147,6 +147,8 @@ export class SortController implements Controller {
   race = false;
   algoAId = "bubble";
   algoBId = "merge";
+  /** Quiz mode: point at the comparison being asked about, which has not been played yet. */
+  showNext = false;
   /** Set by the app: print values on the bars, and skip animation. */
   numbers = false;
   instant = false;
@@ -378,7 +380,7 @@ export class SortController implements Controller {
     ctx.clearRect(0, 0, this.cssW, this.cssH);
     const style = { values: this.numbers, flash: this.instant ? 0 : DURATIONS.flash, confirm: this.instant ? 0 : DURATIONS.confirm };
     this.tracks.forEach((tk, i) => {
-      const state = { arr: tk.arr, max: this.size, tint: tk.tint, flash: tk.flash, settled: tk.settled, op: tk.done ? null : tk.op, pivot: tk.pivot, doneAt: tk.doneAt };
+      const state = { arr: tk.arr, max: this.size, tint: tk.tint, flash: tk.flash, settled: tk.settled, op: tk.done ? null : this.showNext ? tk.next : tk.op, pivot: tk.pivot, doneAt: tk.doneAt };
       const rect = this.rectOf(i);
       drawBars(ctx, state, rect, style, t);
       if (this.race) laneLabel(ctx, i, tk.algo.name, rect.x, rect.y - RACE_HEAD);

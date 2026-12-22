@@ -5,6 +5,7 @@ import { clamp } from "../core/util/easing";
 /** Mouse, touch and keyboard on the grid: painting, moving the endpoints, answering the quiz. */
 export function wireBoard(app: App, canvas: HTMLCanvasElement, answer: (cell: Cell) => void, say: (text: string | null) => void): void {
   const { path, player } = app;
+  let byPointer = false; // focus that came from a click needs no focus ring
   let owner: number | null = null; // the pointer that began the drag; other fingers are ignored
 
   const cellUnder = (e: PointerEvent, clampToGrid = false): Cell | null => {
@@ -28,7 +29,9 @@ export function wireBoard(app: App, canvas: HTMLCanvasElement, answer: (cell: Ce
     const cell = cellUnder(e);
     if (!cell) return;
     e.preventDefault();
+    byPointer = true;
     canvas.focus({ preventScroll: true });
+    byPointer = false;
     canvas.classList.remove("keyboard");
     if (asking()) return answer(cell);
     if (path.brush === "inspect" && !erase) point(cell);
@@ -63,6 +66,9 @@ export function wireBoard(app: App, canvas: HTMLCanvasElement, answer: (cell: Ce
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("pointerleave", (e) => {
     if (!path.isDragging() && e.pointerType !== "touch") point(null);
+  });
+  canvas.addEventListener("focus", () => {
+    if (!byPointer) canvas.classList.add("keyboard");
   });
   canvas.addEventListener("blur", () => {
     if (canvas.classList.contains("keyboard")) point(null);

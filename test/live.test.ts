@@ -167,6 +167,28 @@ describe("quiz in the page", () => {
   });
 });
 
+describe("quiz on the bars", () => {
+  it("numbers answer, and giving up is not called a mistake", () => {
+    reset();
+    app.button("Sorting").click();
+    app.button("Insertion").click();
+    app.key("q");
+    app.key(" ");
+    const ask = (): void => {
+      for (let i = 0; i < 400 && !/slide right/.test(app.$(".coach").textContent!); i++) app.advance(50);
+    };
+    ask();
+    app.key("1");
+    expect(app.$(".coach").textContent).toMatch(/Right\.|Not this time\./);
+    app.key(" ");
+    ask();
+    app.button("Show me").click();
+    expect(app.$(".coach").textContent).toMatch(/The answer: (Yes|No)\./);
+    app.key("q");
+    app.button("Pathfinding").click();
+  });
+});
+
 describe("saving", () => {
   it("keeps the board, but never a tutorial's board", async () => {
     reset();

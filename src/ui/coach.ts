@@ -64,6 +64,7 @@ export function createCoach(app: App, director: Director) {
     const { quiz } = app;
     el.classList.toggle("hidden", !quiz.on);
     if (!quiz.on) {
+      app.sort.showNext = false;
       shown = null;
       return;
     }
@@ -75,7 +76,9 @@ export function createCoach(app: App, director: Director) {
     shown = state;
 
     const { mode } = app.store.get();
-    if (mode === "path") {
+    app.sort.showNext = q?.kind === "choice";
+    if (mode === "sort") app.player.requestRender();
+    else {
       const r = quiz.result;
       app.path.marks = { right: r && q?.kind === "cell" ? q.answer : null, wrong: r && !r.right ? r.pick : null };
       app.player.requestRender();
@@ -112,12 +115,13 @@ export function createCoach(app: App, director: Director) {
       } else body.push(h("div", { class: "coach-nav" }, show));
     } else {
       const good = quiz.result.right;
+      const choice = q.kind === "choice" ? `${q.options[q.answer]}. ` : "";
       body.push(
         h(
           "p",
           { class: `coach-text verdict ${good ? "good" : "bad"}`, role: "status" },
           icon(good ? icons.check : icons.cross),
-          h("span", null, h("b", null, good ? "Right. " : "Not this time. "), q.because),
+          h("span", null, h("b", null, good ? "Right. " : quiz.result.gaveUp ? "The answer: " : "Not this time. "), quiz.result.gaveUp ? choice : "", q.because),
         ),
         h("div", { class: "coach-nav" }, h("button", { class: "btn primary", onclick: () => proceed() }, "Continue")),
       );

@@ -45,12 +45,11 @@ export function createCompare(app: App) {
           {
             class: "cmp-row",
             "aria-pressed": String(current.includes(r.id)),
-            "aria-label": `${r.name}: ${fmtInt(r.value)} ${heads[1].toLowerCase()}, ${r.extra.map((x, i) => `${heads[i + 2].toLowerCase()} ${x}`).join(", ")}`,
             onclick: () => pick(r.id),
           },
           h("span", { class: "cmp-name" }, r.name),
-          h("span", { class: "cmp-bar" }, h("i", { style: { width: `${(r.value / max) * 100}%` } }), h("b", null, fmtInt(r.value))),
-          ...r.extra.map((x, i) => h("span", { class: r.best && i === r.extra.length - 1 ? "cmp-num best" : "cmp-num" }, x)),
+          h("span", { class: "cmp-bar" }, h("i", { style: { width: `${(r.value / max) * 100}%` } }), h("b", null, fmtInt(r.value), unit(heads[1]))),
+          ...r.extra.map((x, i) => h("span", { class: r.best && i === r.extra.length - 1 ? "cmp-num best" : "cmp-num" }, x, unit(heads[i + 2]))),
         ),
       ),
     );
@@ -112,7 +111,7 @@ export function createCompare(app: App) {
     rest();
     mount(
       chart,
-      h("h3", { class: "eyebrow" }, h("span", null, "How the work grows"), h("span", { class: "mem-note" }, orderName)),
+      h("h2", { class: "eyebrow" }, h("span", null, "How the work grows"), h("span", { class: "mem-note" }, orderName)),
       plot(lines, a.id, b?.id ?? null, (l) => (l ? (tip.textContent = say(l)) : rest())),
       tip,
     );
@@ -120,6 +119,9 @@ export function createCompare(app: App) {
 
   return { el, build, schedule };
 }
+
+/** The column heading repeated for screen readers, which read each row on its own. */
+const unit = (head: string): HTMLElement => h("span", { class: "sr-only" }, ` ${head.toLowerCase()}, `);
 
 const NS = "http://www.w3.org/2000/svg";
 function s(tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {

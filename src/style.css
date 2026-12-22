@@ -113,6 +113,13 @@ button {
 .hidden {
   display: none !important;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 :focus-visible {
   outline: 2px solid var(--beam);
   outline-offset: 2px;
@@ -523,8 +530,7 @@ input[type="range"]::-moz-range-thumb {
 #gridCanvas:focus {
   outline: none;
 }
-#gridCanvas:focus-visible,
-#gridCanvas.keyboard {
+#gridCanvas.keyboard:focus {
   outline: 2px solid var(--beam);
   outline-offset: 2px;
 }
@@ -1242,6 +1248,21 @@ input[type="range"]::-moz-range-thumb {
     width: 38px;
     padding: 0;
     justify-content: center;
+  }
+}
+@media (max-width: 385px) {
+  .speed .val {
+    display: none;
+  }
+  .appbar {
+    flex-wrap: wrap;
+  }
+  .modes {
+    flex: 1 0 auto;
+  }
+  .modes:not(.sm) .seg {
+    flex: 1;
+    padding: 6px 12px;
   }
 }
 /* a phone on its side: stage and player fill the screen, the rest scrolls below */

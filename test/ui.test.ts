@@ -157,7 +157,7 @@ describe("keyboard", () => {
 
 describe("sharing", () => {
   it("the Copied label always turns back into Share", async () => {
-    const btn = app.$<HTMLButtonElement>('button[aria-label="Copy a shareable link"]');
+    const btn = app.$<HTMLButtonElement>('button[aria-label^="Share"]');
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
     btn.click();
     await new Promise((r) => setTimeout(r, 30));

@@ -13,7 +13,7 @@ export class Quiz {
   streak = 0;
   current: Question | null = null;
   /** Set once the current question has been answered. */
-  result: { right: boolean; pick: Cell | null } | null = null;
+  result: { right: boolean; pick: Cell | null; gaveUp?: boolean } | null = null;
 
   private askedAt = 0;
   private nextAt = 0;
@@ -25,7 +25,7 @@ export class Quiz {
     this.on = on;
     this.asked = this.right = this.streak = 0;
     this.clear();
-    this.nextAt = 0;
+    this.nextAt = 3; // let the run get going before the first question
     this.lastCursor = 0;
   }
 
@@ -62,7 +62,9 @@ export class Quiz {
   }
   /** Give up on this one and see the answer. */
   reveal(): void {
-    if (this.current && !this.result) this.settle(false, null);
+    if (!this.current || this.result) return;
+    this.settle(false, null);
+    this.result = { right: false, pick: null, gaveUp: true };
   }
 
   private settle(right: boolean, pick: Cell | null): void {

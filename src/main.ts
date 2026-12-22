@@ -179,9 +179,9 @@ const modes = choice<Mode>("modes", "Mode", [{ id: "path", name: "Pathfinding" }
 
 const pill = (label: string, art: string, attrs: Record<string, unknown>): HTMLButtonElement =>
   h("button", { class: "switch pill", ...attrs }, icon(art), h("span", { class: "pill-text" }, label));
-const guideBtn = pill("Guide", icons.guide, { "aria-label": "Open guided tutorials", onclick: () => guide.open() });
+const guideBtn = pill("Guide", icons.guide, { "aria-label": "Guide: open the tutorials", onclick: () => guide.open() });
 const quizBtn = pill("Quiz me", icons.quiz, { "aria-label": "Quiz me", "aria-pressed": "false", onclick: () => app.setQuiz(!quiz.on) });
-const shareBtn = pill("Share", icons.share, { "aria-label": "Copy a shareable link", onclick: () => void shareNow() });
+const shareBtn = pill("Share", icons.share, { "aria-label": "Share: copy a link to this", onclick: () => void shareNow() });
 const instant = toggle("Instant", () => app.setInstant(!store.get().instant), "full");
 const themeSel = select("theme-select", "Theme", THEMES.map((t) => ({ id: t, name: t[0].toUpperCase() + t.slice(1) })), (t) => {
   setTheme(t);
@@ -263,7 +263,7 @@ const legendEl = h("div", { class: "legend" });
 const tabButtons = TABS.map((t) =>
   h("button", { class: "tab", role: "tab", id: `tab-${t.id}`, "aria-controls": "tabpanel", "aria-selected": "false", onclick: () => setTab(t.id) }, t.name),
 );
-const tabPanel = h("div", { class: "tabpanel", id: "tabpanel", role: "tabpanel" });
+const tabPanel = h("div", { class: "tabpanel", id: "tabpanel", role: "tabpanel", tabIndex: 0 });
 const tablist = h("div", { class: "tabs", role: "tablist", "aria-label": "Panels" }, ...tabButtons);
 tablist.addEventListener("keydown", (e) => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -412,6 +412,7 @@ function resizeActive(): void {
   ctrl().setViewport(sizeCanvas(canvas, w, ht), w, ht);
   if (path.rows !== rows || path.cols !== cols) path.prepare();
   buildLegend(); // whether numbers fit depends on the cell size
+  ctrl().render(performance.now()); // resizing wiped the canvas; waiting for the next frame would flicker
   player.requestRender();
 }
 

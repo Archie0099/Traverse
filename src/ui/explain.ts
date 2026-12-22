@@ -13,7 +13,7 @@ export function createExplain(app: App) {
     "div",
     { class: "explain" },
     h("section", { class: "now", "aria-label": "Current step" }, said, note),
-    h("section", { "aria-label": "Pseudocode" }, h("h3", { class: "eyebrow" }, "Pseudocode"), code),
+    h("section", { "aria-label": "Pseudocode" }, h("h2", { class: "eyebrow" }, "Pseudocode"), code),
     memory,
     about,
   );
@@ -36,7 +36,7 @@ export function createExplain(app: App) {
     }
     mount(
       about,
-      h("h3", { class: "a-name" }, info.name),
+      h("h2", { class: "a-name" }, info.name),
       h("p", { class: "a-cx" }, info.complexity),
       h("p", { class: "a-desc" }, info.description),
       h("div", { class: "tags" }, ...info.tags.map((t) => h("span", { class: "tag" }, t))),
@@ -70,7 +70,7 @@ function memoryView(app: App, m: MemoryView): HTMLElement {
   return h(
     "section",
     { class: "mem" },
-    h("h3", { class: "eyebrow" }, h("span", null, m.title), h("span", { class: "mem-note" }, m.note)),
+    h("h2", { class: "eyebrow" }, h("span", null, m.title), h("span", { class: "mem-note" }, m.note)),
     h(
       "div",
       { class: "mem-items" },
