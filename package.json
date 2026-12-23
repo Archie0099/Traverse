@@ -1,6 +1,6 @@
 {
   "name": "traverse",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "An interactive visualizer for pathfinding and sorting algorithms.",
   "type": "module",
   "scripts": {
