@@ -71,7 +71,7 @@ export function createCompare(app: App) {
         ? `Here A* finds a route just as cheap as Dijkstra's while exploring ${saved}% fewer cells.`
         : "On this board the estimate does not help: A* explores as much as Dijkstra.";
     draw(
-      ["Algorithm", "Cells explored", "Steps", "Cost"],
+      ["Algorithm", "Explored", "Steps", "Cost"],
       rows
         .map((r) => ({ id: r.id, name: r.name, value: r.visited, extra: r.found ? [fmtInt(r.steps), fmtInt(r.cost)] : ["-", "-"], best: r.found && r.cost === cheapest }))
         .sort((a, b) => a.value - b.value),
@@ -93,7 +93,7 @@ export function createCompare(app: App) {
     const first = rows[0];
     const last = rows[rows.length - 1];
     summary.textContent = `On these ${sort.size} values ${first.name} needs the fewest operations. ${last.name} needs ${(last.value / Math.max(1, first.value)).toFixed(1)}× as many.`;
-    draw(["Algorithm", "Operations", "Compares", "Moves"], rows, sort.race ? [sort.algoAId, sort.algoBId] : [sort.algoAId], (id) => {
+    draw(["Algorithm", "Total", "Compares", "Moves"], rows, sort.race ? [sort.algoAId, sort.algoBId] : [sort.algoAId], (id) => {
       sort.setAlgoA(id);
       app.rerun();
     });

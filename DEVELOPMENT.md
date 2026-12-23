@@ -46,7 +46,7 @@ The core idea is to precompute a run, then play it back. Choosing an algorithm o
 
 Each algorithm is a self-describing module: it emits its operations plus a `pseudocode` array and an equal-length `lineNotes` array, and every operation carries a `line` index into that pseudocode (with `lineFrom` and `lineTo` when it runs through several lines). The UI is generic over a `Controller` interface, so both modes share one shell.
 
-A pathfinding run records four kinds of step: `push` (a cell joins the frontier), `improve` (a waiting cell gets a cheaper route), `stale` (an outdated copy is thrown away), and `visit` (a cell is taken out and expanded). `PathLane` replays them to know the frontier, costs and parent links at any moment. One timeline step covers a whole visit, or a single recorded step while the Explain panel is open.
+A pathfinding run records four kinds of step: `push` (a cell joins the frontier), `improve` (a waiting cell gets a cheaper route), `stale` (an outdated copy is thrown away), and `visit` (a cell is taken out and expanded). `PathLane` replays them to know the exact contents of the queue, stack or heap, outdated copies included, plus costs and parent links at any moment. One timeline step covers a whole visit, or a single recorded step while the Explain panel is open.
 
 The quiz never has its own idea of what is right. Board questions read the next `visit` from the recording, and sorting questions come from the `decide` function each sort provides, which the Explain panel uses as well.
 
@@ -71,6 +71,8 @@ Ties in the priority queues are always broken the same way: A\* prefers the cell
 
 Sorting emits only five operation kinds: compare, swap, set, pivot, unpivot. Sound plays on swap and set, and only during live playback of a single sort. In a race both sides spend time only on the operations the scoreboard counts, so whoever finishes first really did less work. Any new sort should use the same vocabulary so the player and audio keep working.
 
+A linked board is only looked at until the user edits it: it is not saved over their own board, and undo goes back to theirs. Each tab saves only the parts it changed. Anything from a link or from storage has to be checked before use, and lookups by id go through `byId`, which does not find inherited names such as `constructor`.
+
 Links made by earlier versions must keep opening the same board. `test/live.test.ts` contains two of them.
 
 ## Adding an algorithm
@@ -84,9 +86,11 @@ Links made by earlier versions must keep opening the same board. `test/live.test
 The suite covers:
 
 - `algorithms`, `invariants`, `maze`, `engine`: correctness of every algorithm (pathfinding against a separate brute-force solver), pseudocode lines, and that what the Explain panel lists is what happens next.
+- `truth`: reads the sentences on screen and checks every number and claim in them against a separate calculation. If you change any wording, start here.
 - `quiz`, `tutorials`: quiz answers match what the algorithm then does, and the facts stated in the tutorials hold on their boards.
-- `share`, `live`, `restore`: links, damaged links, links from the first release, undo, live editing, and saving.
-- `ui`, `regressions`, `smoke`, `controllers`: the page driven like a user would, including every bug fixed so far.
+- `drawing`: numbers in the cells, the held value in insertion and shell sort, when sound may play, and that scrubbing shows a settled picture.
+- `share`, `live`, `reopen`, `restore`: links, damaged and hostile links, links from the first release, undo, live editing, saving, and a second tab.
+- `ui`, `panels`, `regressions`, `smoke`, `controllers`: the page driven like a user would, including every bug fixed so far.
 - `styles`: the stylesheet only targets classes that exist.
 
 `test/harness.ts` boots the real app in jsdom with a fake clock. jsdom has no layout and no canvas, so check visual changes in a real browser as well.
