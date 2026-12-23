@@ -1,3 +1,5 @@
+import { vi } from "vitest";
+
 /**
  * Boots the real app in jsdom with a fake clock and a hand-cranked animation loop,
  * so tests can drive it like a user and advance time exactly.
@@ -21,7 +23,25 @@ export interface App {
   wallCount(): number;
 }
 
-export async function boot(hash = "", size = { w: 640, h: 480 }): Promise<App> {
+/** Listeners the running app put on the page, so the next boot starts clean. */
+let attached: (() => void)[] = [];
+const listen = new Map<Window | Document, typeof window.addEventListener>([
+  [window, window.addEventListener],
+  [document, document.addEventListener as typeof window.addEventListener],
+]);
+
+/** Load the page. Calling it again is like closing the tab and opening it anew: storage stays, memory does not. */
+export async function boot(hash = "", { size = { w: 640, h: 480 }, reducedMotion = false } = {}): Promise<App> {
+  if (attached.length) window.dispatchEvent(new Event("pagehide"));
+  for (const off of attached) off();
+  attached = [];
+  vi.resetModules();
+  for (const [target, add] of listen) {
+    target.addEventListener = ((type: string, fn: EventListener, opts?: boolean) => {
+      add.call(target, type, fn, opts);
+      attached.push(() => target.removeEventListener(type, fn, opts));
+    }) as typeof target.addEventListener;
+  }
   let now = 1000;
   let nextId = 1;
   let queue = new Map<number, FrameRequestCallback>();
@@ -40,7 +60,7 @@ export async function boot(hash = "", size = { w: 640, h: 480 }): Promise<App> {
   HTMLCanvasElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, size.w, size.h);
   Object.defineProperty(HTMLCanvasElement.prototype, "clientWidth", { configurable: true, get: () => size.w });
   Object.defineProperty(HTMLCanvasElement.prototype, "clientHeight", { configurable: true, get: () => size.h });
-  g.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  g.matchMedia = (q: string) => ({ matches: reducedMotion && q.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} });
   g.ResizeObserver = class {
     constructor(cb: () => void) {
       onResize = cb;
@@ -68,7 +88,7 @@ export async function boot(hash = "", size = { w: 640, h: 480 }): Promise<App> {
     };
   }
 
-  location.hash = hash;
+  history.replaceState(null, "", hash || location.pathname);
   document.body.innerHTML = '<div id="app" class="app"></div>';
   await import("../src/main");
 

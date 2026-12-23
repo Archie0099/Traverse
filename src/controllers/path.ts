@@ -12,7 +12,7 @@ import type {
 import { DURATIONS, WEIGHT } from "../core/constants";
 import { clamp } from "../core/util/easing";
 import { cssRGB } from "../core/util/palette";
-import { INFERNO, gradientCss } from "../core/util/color";
+import { GOAL_SIDE, INFERNO, gradientCss } from "../core/util/color";
 import { fmtInt } from "../core/util/format";
 import { makeRng, randomSeed } from "../core/util/rng";
 import { PATH_ALGOS, PATH_BY_ID } from "../algorithms/pathfinding";
@@ -22,7 +22,7 @@ import { Particles } from "../render/effects";
 import { BoardView, MIN_NUMBER_CELL, centre, type Placement } from "../render/board";
 import { RACE_HEAD, laneLabel } from "../render/lanes";
 import { History, cellsBetween, copyBoard, defaultEnds, emptyBoard, hasPaint, scaleEnds, type Board } from "./board";
-import { PathLane } from "./lane";
+import { PathLane, type Entry } from "./lane";
 
 export { cellsBetween } from "./board";
 
@@ -37,6 +37,11 @@ const ROUTE_LABEL: Record<PathfindingAlgorithm["guarantee"], string> = {
 
 const KEY_LABEL = { g: "", h: "distance left", f: "f", newest: "" } as const;
 const SETTLED = -1e9; // a timestamp so old that every animation started then is over
+
+/** A cell plus which copy of the board it is on (0 = A, 1 = B). */
+export interface BoardCell extends Cell {
+  lane?: number;
+}
 
 export interface CompareRow {
   id: string;
@@ -79,9 +84,12 @@ export class PathController implements Controller {
   private drag: Drag = null;
   private dragErases = false;
   private lastCell: Cell | null = null;
+  /** In a race, the copy of the board the drag began on. */
+  private dragLane = 0;
   private beforeDrag: Board | null = null;
   private dragChanged = false;
-  hover: Cell | null = null;
+  /** Cell under the pointer or keyboard cursor, and in a race, on which copy of the board. */
+  hover: BoardCell | null = null;
   /** Quiz feedback painted on the board. */
   marks: { right: Cell | null; wrong: Cell | null } = { right: null, wrong: null };
 
@@ -134,7 +142,12 @@ export class PathController implements Controller {
         this.invalidate();
       }
     }
-    this.places = this.arrange(this.board.rows, this.board.cols);
+    this.place();
+  }
+
+  private place(): void {
+    this.places = this.arrange(this.rows, this.cols);
+    if (this.hover && (this.hover.r >= this.rows || this.hover.c >= this.cols)) this.hover = null;
   }
 
   private naturalDims(): { rows: number; cols: number } {
@@ -314,6 +327,10 @@ export class PathController implements Controller {
     if (!l || this._cursor <= 0) return "Press play, step, or scrub to watch the search unfold.";
     if (this.race) return this.raceNarration();
     if (this.noRoute()) {
+      if (this.algoId === "bidir") {
+        const stuck = l.contents(0).length ? "goal" : "start";
+        return `No route exists. The search from the ${stuck} has run out of new cells, so the two sides can never meet.`;
+      }
       return `No route exists. All ${count(l.visited, "cell")} that can be reached from the start have been explored, and the goal is not one of them.`;
     }
     if (l.routeShown > 0) {
@@ -348,7 +365,7 @@ export class PathController implements Controller {
 
   private verdict(): string {
     const [a, b] = this.lanes;
-    if (!a.run.found) return "No route exists on this board, so both had to explore everything they could reach.";
+    if (!a.run.found) return `No route exists. ${a.algo.name} gave up after ${count(a.visited, "cell")}, ${b.algo.name} after ${count(b.visited, "cell")}.`;
     const [few, many] = a.visited <= b.visited ? [a, b] : [b, a];
     const effort =
       few.visited === many.visited
@@ -364,36 +381,36 @@ export class PathController implements Controller {
     if (!l || this.race) return [];
     const { name, key } = this.algo.frontier;
     const sides: (0 | 1)[] = this.algoId === "bidir" ? [0, 1] : [0];
-    const nextUp = l.upNext();
     return sides.map((s) => {
-      const all = l.frontier(s);
+      const all = l.contents(s);
       const title = sides.length > 1 ? `${name} ${s ? "B, from the goal" : "A, from the start"}` : name;
       const order = key === "newest" ? "newest on top" : key === "g" && !this.algo.usesWeights ? "first in, first out" : "smallest comes out first";
-      const value = (i: number): string => {
-        if (key === "f") return `${l.g[i]}+${l.h[i]}=${l.g[i] + l.h[i]}`;
-        if (key === "h") return `${l.h[i]} away`;
-        return this.algo.usesWeights ? `cost ${l.g[i]}` : count(l.g[i], "step");
+      const value = (e: Entry): string => {
+        if (key === "f") return `${e.g}+${e.h}=${e.g + e.h}`;
+        if (key === "h") return `${e.h} away`;
+        return this.algo.usesWeights ? `cost ${e.g}` : count(e.g, "step");
       };
-      const items = all.slice(0, 8).map((i, n) => {
-        const cell = l.cellOf(i);
-        return { label: `r${cell.r + 1} c${cell.c + 1}`, value: value(i), cell, next: n === 0 && nextUp !== null && (nextUp.side ?? 0) === s };
+      const items = all.slice(0, 8).map((e, n) => {
+        const cell = l.cellOf(e.i);
+        return { label: `r${cell.r + 1} c${cell.c + 1}`, value: value(e), cell, next: n === 0 && l.takesNext && l.nextSide === s, old: l.isOld(e) };
       });
-      return { title: `${title} (${fmtInt(all.length)})`, note: order, items, more: Math.max(0, all.length - items.length) };
+      return { title: `${title} (${fmtInt(all.length)})`, note: items.some((it) => it.old) ? `${order}, struck out if outdated` : order, items, more: Math.max(0, all.length - items.length) };
     });
   }
 
   /** What the search knows about one cell, for the inspector line under the board. */
-  describe(cell: Cell): string {
+  describe(cell: BoardCell): string {
     const { walls, weights } = this.board;
-    const at = `Row ${cell.r + 1}, column ${cell.c + 1}`;
+    const l = this.lanes[cell.lane ?? 0];
+    const algo = l?.algo ?? this.algo;
+    const at = `${this.race && l ? `${algo.name}: r` : "R"}ow ${cell.r + 1}, column ${cell.c + 1}`;
     if (this.isStart(cell.r, cell.c)) return `${at}: the start.`;
     if (walls[cell.r]?.[cell.c]) return `${at}: a wall.`;
-    const l = this.lane;
     const i = l ? l.index(cell) : -1;
     const what = this.isEnd(cell.r, cell.c) ? "the goal" : weights[cell.r][cell.c] > 1 ? `costs ${WEIGHT} to enter` : "open";
     if (!l || (Number.isNaN(l.visitT[i]) && Number.isNaN(l.openT[i]))) return `${at}: ${what}, not reached yet.`;
-    const { key } = this.algo.frontier;
-    const known: string[] = [this.algo.usesWeights ? `cost so far ${l.g[i]}` : `${count(l.g[i], "step")} from the ${l.sideOf[i] ? "goal" : "start"}`];
+    const { key } = algo.frontier;
+    const known: string[] = [algo.usesWeights ? `cost so far ${l.g[i]}` : `${count(l.g[i], "step")} from the ${l.sideOf[i] ? "goal" : "start"}`];
     if (key === "h" || key === "f") known.push(`${l.h[i]} estimated to go`);
     if (key === "f") known.push(`f = ${l.g[i] + l.h[i]}`);
     if (l.parent[i] >= 0) known.push(`reached from ${place(l.cellOf(l.parent[i]))}`);
@@ -406,7 +423,7 @@ export class PathController implements Controller {
     if (!l || this.race) return null;
     const next = l.upNext();
     if (!next || this._cursor === 0) return null;
-    const waiting = l.frontier(next.side ?? 0);
+    const waiting = l.waitingCells(next.side ?? 0);
     const answer = l.index(next);
     const { key } = this.algo.frontier;
     // cells that tie on the number shown are all fair answers, because nothing on screen tells them apart
@@ -423,7 +440,10 @@ export class PathController implements Controller {
         : `The queue is first in, first out, so the nearest ring goes first: ${count(n, "step")} away.`,
       h: `Greedy only looks at the distance left. The smallest is ${n}.`,
       f: `A* takes the smallest f = g + h. The smallest waiting is ${n}.`,
-      newest: "A stack gives back whatever was added last, so DFS carries on from the cell it just left.",
+      newest:
+        l.parent[answer] === l.current
+          ? "A stack gives back whatever was added last, so DFS carries on from the cell it just explored."
+          : `The cell it just explored led nowhere new, so DFS falls back to the newest cell still on the stack, next to ${place(l.cellOf(l.parent[answer]))}.`,
     }[key];
     return {
       kind: "cell",
@@ -459,17 +479,20 @@ export class PathController implements Controller {
 
   legend(): LegendItem[] {
     const { key } = this.algo.frontier;
+    const twoSided = this.algoId === "bidir" || (this.race && this.algoBId === "bidir");
     const items: LegendItem[] = [
       { kind: "dot", color: "var(--mint)", label: "Start" },
       { kind: "dot", color: "var(--beam)", label: "Goal" },
       { kind: "square", color: "var(--wall)", label: "Wall" },
       { kind: "square", color: "var(--weight)", label: `Weight ×${WEIGHT}` },
-      { kind: "gradient", color: gradientCss(INFERNO), label: "Explored (by order)" },
+      { kind: "gradient", color: gradientCss(INFERNO), label: twoSided ? "Explored from the start (by order)" : "Explored (by order)" },
+      ...(twoSided ? [{ kind: "gradient" as const, color: gradientCss(GOAL_SIDE), label: "Explored from the goal" }] : []),
       { kind: "outline", color: "var(--beam)", label: "Waiting" },
       { kind: "line", color: "var(--beam)", label: this.race ? "Route found" : ROUTE_LABEL[this.algo.guarantee] },
     ];
     if (this.numbers && !this.race && this.cellSize >= MIN_NUMBER_CELL) {
-      items.push({ kind: "text", color: "", label: `Numbers: ${KEY_LABEL[key] || (this.algo.usesWeights ? "cost from start" : "steps from start")}` });
+      const plain = twoSided ? "steps from that side's end" : this.algo.usesWeights ? "cost from start" : "steps from start";
+      items.push({ kind: "text", color: "", label: `Numbers: ${KEY_LABEL[key] || plain}` });
     }
     return items;
   }
@@ -482,14 +505,18 @@ export class PathController implements Controller {
 
   /* ---------- interaction ---------- */
 
-  /** Cell under a canvas point. With `clampToGrid`, points outside snap to the nearest edge cell. */
-  cellAt(px: number, py: number, clampToGrid = false): Cell | null {
-    // in a race either copy of the board can be edited
-    const hits = this.places.map((p) => ({ c: Math.floor((px - p.x) / p.cell), r: Math.floor((py - p.y) / p.cell) }));
-    const inside = hits.find(({ r, c }) => r >= 0 && c >= 0 && r < this.rows && c < this.cols);
-    if (inside) return inside;
-    if (!clampToGrid) return null;
-    return { r: clamp(hits[0].r, 0, this.rows - 1), c: clamp(hits[0].c, 0, this.cols - 1) };
+  /** Cell under a canvas point. In a race either copy of the board can be pointed at. */
+  cellAt(px: number, py: number): BoardCell | null {
+    for (const [lane, p] of this.places.entries()) {
+      const { r, c } = under(p, px, py);
+      if (r >= 0 && c >= 0 && r < this.rows && c < this.cols) return { r, c, lane };
+    }
+    return null;
+  }
+  /** Like cellAt during a drag: stays on the board the drag began on, snapping to its edge outside it. */
+  dragCellAt(px: number, py: number): BoardCell {
+    const { r, c } = under(this.places[this.dragLane] ?? this.places[0], px, py);
+    return { r: clamp(r, 0, this.rows - 1), c: clamp(c, 0, this.cols - 1), lane: this.dragLane };
   }
   isStart(r: number, c: number): boolean {
     return this.board.start.r === r && this.board.start.c === c;
@@ -499,7 +526,8 @@ export class PathController implements Controller {
   }
 
   /** Begin a drag. `erase` paints with the eraser whatever brush is selected. Returns true if the board changed. */
-  pointerDown(cell: Cell, erase = false): boolean {
+  pointerDown(cell: BoardCell, erase = false): boolean {
+    this.dragLane = cell.lane ?? 0;
     this.beforeDrag = copyBoard(this.board);
     this.dragErases = erase;
     if (this.isStart(cell.r, cell.c) && !erase) this.drag = "start";
@@ -572,8 +600,13 @@ export class PathController implements Controller {
   redo(): boolean {
     return this.swapBoard(this.history.redo(this.board));
   }
+  /** Let undo come back to the board as it is now, before something replaces it. */
+  checkpoint(): void {
+    if (this.rows) this.history.record(copyBoard(this.board));
+  }
   private swapBoard(b: Board | null): boolean {
     if (!b) return false;
+    this.pointerUp();
     this.board = b;
     this.edited();
     this.layout();
@@ -587,16 +620,18 @@ export class PathController implements Controller {
 
   /** Start over from an empty grid that fits the stage, keeping the endpoints roughly where they were. */
   private freshGrid(): void {
-    if (hasPaint(this.board) || !this.canUndo) this.history.record(copyBoard(this.board));
+    this.pointerUp(); // the board is about to be replaced under a drag that may still be going
     this.fixedDims = false;
     const { rows, cols } = this.naturalDims();
     const sameSize = rows === this.rows && cols === this.cols;
     const ends = sameSize ? { start: this.board.start, end: this.board.end } : scaleEnds(this.board, rows, cols);
     this.board = { ...emptyBoard(rows, cols), ...ends };
-    this.places = this.arrange(rows, cols);
+    this.place();
   }
 
   generateMaze(): void {
+    this.pointerUp();
+    this.checkpoint();
     this.freshGrid();
     const b = this.board;
     const gen = MAZES[this.mazeId] ?? MAZES.division;
@@ -619,6 +654,8 @@ export class PathController implements Controller {
   }
 
   clearBoard(): void {
+    this.pointerUp();
+    if (hasPaint(this.board)) this.checkpoint();
     this.freshGrid();
     this.invalidate();
   }
@@ -655,12 +692,13 @@ export class PathController implements Controller {
     diagonal: boolean,
   ): void {
     const inside = (n: Cell): Cell => ({ r: clamp(n.r, 0, rows - 1), c: clamp(n.c, 0, cols - 1) });
+    this.pointerUp();
     this.fixedDims = true;
     this.board = { rows, cols, walls, weights, start: inside(start), end: inside(end) };
     this.algoId = algo;
     this.diagonal = diagonal;
     this.invalidate();
-    this.places = this.arrange(rows, cols);
+    this.place();
   }
 
   /* ---------- render ---------- */
@@ -690,6 +728,8 @@ export class PathController implements Controller {
     this.particles.draw(ctx, t);
   }
 }
+
+const under = (p: Placement, px: number, py: number): Cell => ({ r: Math.floor((py - p.y) / p.cell), c: Math.floor((px - p.x) / p.cell) });
 
 function ordinal(n: number): string {
   const tail = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");

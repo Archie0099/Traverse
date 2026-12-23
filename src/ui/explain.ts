@@ -48,7 +48,9 @@ export function createExplain(app: App) {
     const c = app.ctrl();
     const text = c.narration();
     const line = c.activeLine();
-    const sig = `${c.cursor}|${line}|${text}`;
+    // the queue lists what comes next, which is exactly what an open question is asking
+    const secret = app.quiz.current?.kind === "cell" && !app.quiz.result;
+    const sig = `${c.cursor}|${line}|${text}|${secret}`;
     if (sig === shown) return; // nothing moved since the last frame
     shown = sig;
     said.textContent = text;
@@ -60,7 +62,7 @@ export function createExplain(app: App) {
       if (i === line) li.setAttribute("aria-current", "step");
       else li.removeAttribute("aria-current");
     });
-    mount(memory, ...c.memory().map((m) => memoryView(app, m)));
+    mount(memory, ...(secret ? [h("p", { class: "mem-more" }, "This list is hidden until you answer.")] : c.memory().map((m) => memoryView(app, m))));
   }
 
   return { el, build, update };
@@ -75,7 +77,7 @@ function memoryView(app: App, m: MemoryView): HTMLElement {
       "div",
       { class: "mem-items" },
       ...m.items.map((it) => {
-        const chip = h("span", { class: it.next ? "mem-item next" : "mem-item" }, h("b", null, it.label), it.value ? h("i", null, it.value) : null);
+        const chip = h("span", { class: `mem-item${it.next ? " next" : ""}${it.old ? " old" : ""}`, title: it.old ? "Outdated copy, will be skipped" : null }, h("b", null, it.label), it.value ? h("i", null, it.value) : null);
         if (it.cell) {
           // pointing at an entry shows where that cell is on the board
           chip.onpointerenter = () => {

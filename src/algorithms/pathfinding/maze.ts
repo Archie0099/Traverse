@@ -1,5 +1,6 @@
 import type { MazeGenerator, MazeResult } from "../../core/types";
 import type { RNG } from "../../core/util/rng";
+import { byId } from "../../core/util/lookup";
 import { makeGrid } from "./util";
 
 /**
@@ -177,11 +178,6 @@ export const scatter: MazeGenerator = {
   },
 };
 
-export const MAZES: Record<string, MazeGenerator> = {
-  division: recursiveDivision,
-  backtracker: recursiveBacktracker,
-  prim,
-  scatter,
-};
-
 export const MAZE_LIST: MazeGenerator[] = [recursiveDivision, recursiveBacktracker, prim, scatter];
+
+export const MAZES = byId(MAZE_LIST);

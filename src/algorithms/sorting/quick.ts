@@ -8,8 +8,8 @@ const pseudocode = [
   "  i ← lo",
   "  for j from lo to hi-1:",
   "    if a[j] < pivot:",
-  "      swap a[i], a[j]; i ← i+1",
-  "  swap a[i], a[hi]",
+  "      swap a[i], a[j] unless i = j; i ← i+1",
+  "  swap a[i], a[hi] unless i = hi",
   "  QuickSort(a, lo, i-1); QuickSort(a, i+1, hi)",
 ];
 

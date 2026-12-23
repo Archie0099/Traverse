@@ -92,7 +92,8 @@ export class Player {
     c.prepare();
     if (c.isComplete()) c.seekStart();
     if (this.hooks.isInstant()) {
-      c.seekEnd(this.now());
+      const t = this.now();
+      while (!c.isComplete() && !this.hooks.hold?.(c)) c.stepForward(1, t, false);
       this.setPlaying(false);
       this.requestRender();
       return;

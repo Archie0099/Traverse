@@ -1,5 +1,14 @@
 import type { Cell, PathOp, PathProblem, PathRun, PathfindingAlgorithm } from "../core/types";
 
+/** One entry in the queue, stack or heap. The same cell can be in there more than once. */
+export interface Entry {
+  i: number;
+  g: number;
+  h: number;
+  /** Order of arrival. */
+  seq: number;
+}
+
 /**
  * One algorithm playing back on the board. A normal run has one lane, a race has two.
  *
@@ -28,6 +37,8 @@ export class PathLane {
   readonly sideOf: Int8Array;
   private readonly seq: Int32Array;
   readonly pathT: number[] = [];
+  /** What is really in memory, per side, in order of arrival. */
+  private store: [Entry[], Entry[]] = [[], []];
 
   current = -1;
   visited = 0;
@@ -99,6 +110,7 @@ export class PathLane {
     this.parent.fill(-1);
     this.sideOf.fill(0);
     this.pathT.length = 0;
+    this.store = [[], []];
     this.current = -1;
     this.visited = 0;
     this.waiting = 0;
@@ -117,6 +129,9 @@ export class PathLane {
 
   private apply(op: PathOp, k: number, t: number): void {
     const i = this.index(op);
+    const store = this.store[op.side ?? 0];
+    if (op.t === "visit" || op.t === "stale") store.splice(this.nextOut(store), 1);
+    else store.push({ i, g: op.g, h: op.h, seq: k });
     if (op.t === "stale") return;
     if (op.t === "visit") {
       if (!Number.isNaN(this.openT[i])) this.waiting--;
@@ -148,6 +163,38 @@ export class PathLane {
   get routeShown(): number {
     return Math.max(0, this.played - this.run.ops.length);
   }
+  /** Whether the next recorded step takes something out (rather than adding more first). */
+  get takesNext(): boolean {
+    const t = this.run.ops[this.played]?.t;
+    return t === "visit" || t === "stale";
+  }
+  get nextSide(): 0 | 1 {
+    return this.run.ops[this.played]?.side ?? 0;
+  }
+
+  /** Does entry a come out before entry b? */
+  private before(a: Entry, b: Entry): boolean {
+    const { key } = this.algo.frontier;
+    if (key === "newest") return a.seq > b.seq;
+    const p = (e: Entry): number => (key === "g" ? e.g : key === "h" ? e.h : e.g + e.h);
+    return p(a) < p(b) || (p(a) === p(b) && (key === "f" && a.h !== b.h ? a.h < b.h : a.seq < b.seq));
+  }
+  private nextOut(store: Entry[]): number {
+    if (this.algo.frontier.key === "newest") return store.length - 1;
+    let best = 0;
+    for (let k = 1; k < store.length; k++) if (this.before(store[k], store[best])) best = k;
+    return best;
+  }
+
+  /** Everything in the queue, stack or heap right now, in the order it would come out. */
+  contents(side: 0 | 1 = 0): Entry[] {
+    return this.store[side].slice().sort((a, b) => (this.before(a, b) ? -1 : 1));
+  }
+  /** An outdated copy: its cell is finished, or was added again since. It will be thrown away. */
+  isOld(e: Entry): boolean {
+    return this.algo.frontier.name !== "Queue" && (!Number.isNaN(this.visitT[e.i]) || this.seq[e.i] !== e.seq);
+  }
+
   /** The cell about to be taken from the frontier, or null if something else happens first. */
   upNext(): PathOp | null {
     const { ops } = this.run;
@@ -162,8 +209,8 @@ export class PathLane {
     return key === "g" ? this.g[i] : key === "h" ? this.h[i] : key === "f" ? this.g[i] + this.h[i] : -this.seq[i];
   }
 
-  /** Waiting cells in the exact order they would come out. */
-  frontier(side: 0 | 1 = 0): number[] {
+  /** Waiting cells, each listed once, in the order they would come out. */
+  waitingCells(side: 0 | 1 = 0): number[] {
     const out: number[] = [];
     for (let i = 0; i < this.openT.length; i++) if (!Number.isNaN(this.openT[i]) && this.sideOf[i] === side) out.push(i);
     const { key } = this.algo.frontier;

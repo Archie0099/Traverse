@@ -1,4 +1,5 @@
 import type { SortingAlgorithm } from "../../core/types";
+import { byId } from "../../core/util/lookup";
 import { bubble } from "./bubble";
 import { insertion } from "./insertion";
 import { selection } from "./selection";
@@ -26,6 +27,4 @@ export const SORT_ALGOS: SortingAlgorithm[] = [
   radix,
 ];
 
-export const SORT_BY_ID: Record<string, SortingAlgorithm> = Object.fromEntries(
-  SORT_ALGOS.map((a) => [a.id, a]),
-);
+export const SORT_BY_ID = byId(SORT_ALGOS);

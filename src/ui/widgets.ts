@@ -37,11 +37,22 @@ export function choice<T extends string>(cls: string, label: string, options: { 
 }
 
 export function select<T extends string>(cls: string, label: string, options: { id: T; name: string }[], onpick: (id: T) => void): HTMLSelectElement {
-  return h(
+  let byMouse = false;
+  const el: HTMLSelectElement = h(
     "select",
-    { class: cls, "aria-label": label, onchange: (e: Event) => onpick((e.target as HTMLSelectElement).value as T) },
+    {
+      class: cls,
+      "aria-label": label,
+      onpointerdown: () => (byMouse = true),
+      onkeydown: () => (byMouse = false),
+      onchange: () => {
+        onpick(el.value as T);
+        if (byMouse) el.blur(); // otherwise the list would keep swallowing the keyboard shortcuts
+      },
+    },
     ...options.map((o) => h("option", { value: o.id }, o.name)),
   );
+  return el;
 }
 
 export function slider(label: string, min: number, max: number, value: number, oninput: (v: number) => void): HTMLInputElement {

@@ -19,7 +19,15 @@ export function load(): Partial<Saved> {
   }
 }
 
-export function save(s: Saved): void {
+export function clear(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* nothing to clear if storage is blocked */
+  }
+}
+
+export function save(s: Partial<Saved>): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {

@@ -114,10 +114,10 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: "astar-vs-dijkstra",
     title: "A* vs Dijkstra: exploring smarter",
-    blurb: "The same cheapest route, with far fewer cells explored.",
+    blurb: "Equally cheap routes, with far fewer cells explored.",
     steps: [
       {
-        text: "Both searches start from the same place and both guarantee the cheapest route. Dijkstra (A) spreads out in every direction. A* (B) also estimates how far each cell still is from the goal, and tries the promising ones first.",
+        text: "Both searches start from the same place and both guarantee a route of the lowest cost. Dijkstra (A) spreads out in every direction. A* (B) also estimates how far each cell still is from the goal, and tries the promising ones first.",
         run: (d) => {
           d.show("explain");
           d.loadPath(board("dijkstra", "astar", scatterWalls(3)));
@@ -186,7 +186,7 @@ export const TUTORIALS: Tutorial[] = [
     blurb: "What n log n against n² looks like.",
     steps: [
       {
-        text: "The same 50 values, the same speed. Merge sort (A) sorts small pieces and merges them. Bubble sort (B) swaps neighbours over and over. Each step on screen is one operation, so whoever finishes first really did less work.",
+        text: "The same 50 values, the same speed. Merge sort (A) sorts small pieces and merges them. Bubble sort (B) swaps neighbours over and over. Each step on screen is one comparison, swap or write, so whoever finishes first needed fewer of them.",
         run: (d) => {
           d.show("explain");
           d.loadSort({ size: 50, seed: 1234, algoA: "merge", versus: "bubble" });
@@ -194,7 +194,7 @@ export const TUTORIALS: Tutorial[] = [
         },
       },
       {
-        text: "The chart shows how each sort grows. When the array doubles, bubble sort needs about four times the work, while merge sort needs only a little over twice. On both scales here every line tick is ten times more, so that gap gets huge.",
+        text: "The chart shows how each sort grows. When the array doubles, bubble sort needs about four times the work, while merge sort needs only a little over twice. Each line on the left scale is ten times the one below it, so the gap is far bigger than it looks.",
         run: (d) => {
           d.show("compare");
           d.loadSort({ size: 50, seed: 1234, algoA: "merge", versus: "bubble" });

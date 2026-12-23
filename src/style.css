@@ -855,6 +855,10 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--beam);
   background: color-mix(in srgb, var(--beam) 14%, var(--panel));
 }
+.mem-item.old {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
 .mem-more {
   font-size: 12.5px;
   color: var(--haze);
@@ -965,6 +969,34 @@ input[type="range"]::-moz-range-thumb {
 .cmp-num.best {
   color: var(--good);
   font-weight: 700;
+}
+/* in a narrow panel each bar gets a line of its own, or it would be too short to compare */
+.compare {
+  container-type: inline-size;
+}
+@container (max-width: 300px) {
+  .cmp-head,
+  .cmp-row {
+    grid-template-columns: minmax(0, 1fr) 54px 54px 54px;
+  }
+  .cmp-head span:nth-child(2) {
+    text-align: right;
+  }
+  .cmp-row {
+    padding-block: 6px;
+    row-gap: 4px;
+  }
+  .cmp-bar {
+    display: contents;
+  }
+  .cmp-bar i {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    height: 6px;
+  }
+  .cmp-bar b {
+    text-align: right;
+  }
 }
 .cmp-foot,
 .growth-tip {
@@ -1129,7 +1161,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* ===== phones and small tablets: the stage comes first and stays in view ===== */
-@media (max-width: 819px) {
+@media (max-width: 819px) and (min-height: 501px), (max-width: 599px) {
   .app {
     padding: 8px max(10px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     gap: 8px;
@@ -1275,13 +1307,37 @@ input[type="range"]::-moz-range-thumb {
     display: none;
   }
 }
-@media (max-height: 500px) and (min-width: 820px) {
+@media (max-height: 500px) and (min-width: 600px) {
   .layout {
     flex: none;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr) 280px;
     grid-template-rows: auto calc(100svh - 98px) auto auto;
     gap: 6px 12px;
+  }
+  /* there is no room under the stage, so a tutorial or question takes the panel's place beside it */
+  .layout:has(> .coach:not(.hidden)) {
+    grid-template-areas:
+      "algos coach"
+      "viewer coach"
+      "facts facts"
+      "side side";
+  }
+  .coach {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    overflow-y: auto;
+  }
+  .side {
+    min-height: 240px;
+  }
+  .algos-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .algos.racing {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
   }
   .stage {
     min-height: 0;
@@ -1300,7 +1356,7 @@ input[type="range"]::-moz-range-thumb {
     display: none;
   }
 }
-@media (max-height: 500px) and (max-width: 819px) {
+@media (max-height: 500px) and (max-width: 599px) {
   .viewer {
     position: static;
     height: calc(100svh - 12px);

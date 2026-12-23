@@ -123,8 +123,11 @@ describe("keyboard on the board", () => {
     for (let i = 0; i < 3; i++) app.key("ArrowDown");
     app.key("Enter");
     expect(app.wallCount()).toBe(1);
+    expect(app.$('.sr-only[aria-live="polite"]').textContent).toMatch(/a wall/);
+    app.advance(20);
     expect(app.$(".hint").textContent).toMatch(/a wall/);
     app.key("Enter");
+    app.advance(20);
     expect(app.wallCount()).toBe(0);
     expect(app.timeline()).toEqual(cursor); // the arrows did not scrub the timeline
     grid.blur();

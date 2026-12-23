@@ -33,7 +33,7 @@ export const shell: SortingAlgorithm = {
   info: {
     id: "shell",
     name: "Shell Sort",
-    complexity: "Best O(n log n) · Avg O(n^1.25) · Worst O(n²) · Space O(1)",
+    complexity: "Best O(n log n) · Avg about n^1.25 · Worst O(n^1.5) · Space O(1)",
     tags: ["In-place"],
     description:
       "Generalises insertion sort by comparing elements a gap apart, shrinking the gap each round so far-apart values settle early and the final gap-1 pass has little work left.",

@@ -76,6 +76,7 @@ export function createSetup(app: App) {
     racePath.set(path.race);
     size.value = String(sort.size);
     sizeVal.textContent = String(sort.size);
+    size.setAttribute("aria-valuetext", `${sort.size} values`);
     order.value = sort.order;
     raceSort.set(sort.race);
     sound.set(store.get().sound);

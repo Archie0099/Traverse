@@ -35,6 +35,7 @@ export function createCompare(app: App) {
   }
 
   function draw(heads: string[], rows: Row[], current: string[], pick: (id: string) => void): void {
+    const focused = table.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : null;
     const max = Math.max(1, ...rows.map((r) => r.value));
     mount(
       table,
@@ -44,6 +45,7 @@ export function createCompare(app: App) {
           "button",
           {
             class: "cmp-row",
+            dataset: { id: r.id },
             "aria-pressed": String(current.includes(r.id)),
             onclick: () => pick(r.id),
           },
@@ -53,6 +55,7 @@ export function createCompare(app: App) {
         ),
       ),
     );
+    if (focused) table.querySelector<HTMLElement>(`[data-id="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   function buildPath(): void {
@@ -63,9 +66,9 @@ export function createCompare(app: App) {
     const by = Object.fromEntries(rows.map((r) => [r.id, r]));
     const saved = Math.round((1 - by.astar.visited / Math.max(1, by.dijkstra.visited)) * 100);
     summary.textContent = !found
-      ? "There is no route on this board, so every algorithm explores all it can reach."
+      ? "There is no route on this board. Each algorithm stops when it runs out of cells to try."
       : saved > 0
-        ? `Here A* finds the same cheapest route as Dijkstra while exploring ${saved}% fewer cells.`
+        ? `Here A* finds a route just as cheap as Dijkstra's while exploring ${saved}% fewer cells.`
         : "On this board the estimate does not help: A* explores as much as Dijkstra.";
     draw(
       ["Algorithm", "Cells explored", "Steps", "Cost"],
@@ -90,7 +93,7 @@ export function createCompare(app: App) {
     const first = rows[0];
     const last = rows[rows.length - 1];
     summary.textContent = `On these ${sort.size} values ${first.name} needs the fewest operations. ${last.name} needs ${(last.value / Math.max(1, first.value)).toFixed(1)}× as many.`;
-    draw(["Algorithm", "Operations", "Compares", "Writes"], rows, sort.race ? [sort.algoAId, sort.algoBId] : [sort.algoAId], (id) => {
+    draw(["Algorithm", "Operations", "Compares", "Moves"], rows, sort.race ? [sort.algoAId, sort.algoBId] : [sort.algoAId], (id) => {
       sort.setAlgoA(id);
       app.rerun();
     });
@@ -111,6 +114,7 @@ export function createCompare(app: App) {
     rest();
     mount(
       chart,
+      h("p", { class: "cmp-foot" }, "A move is one swap or one value written."),
       h("h2", { class: "eyebrow" }, h("span", null, "How the work grows"), h("span", { class: "mem-note" }, orderName)),
       plot(lines, a.id, b?.id ?? null, (l) => (l ? (tip.textContent = say(l)) : rest())),
       tip,

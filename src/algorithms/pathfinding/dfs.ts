@@ -23,7 +23,7 @@ const lineNotes = [
   "Take the cell that was added most recently, the deepest one waiting.",
   "It may have been reached along another branch already. If so, drop it.",
   "Mark this cell seen so it is never expanded twice.",
-  "If it is the goal, stop. DFS found a route, but not the shortest.",
+  "If it is the goal, stop. DFS found a route, though not necessarily a short one.",
   "Look at each neighbouring cell.",
   "Skip walls and cells already seen.",
   "Remember we came from this cell. The newest copy is taken first, so it owns the link.",
@@ -43,7 +43,7 @@ export const dfs: PathfindingAlgorithm = {
     id: "dfs",
     name: "Depth-First Search",
     complexity: "Time O(V+E) · Space O(V)",
-    tags: ["Unweighted", "Ignores weights", "Not shortest"],
+    tags: ["Unweighted", "Ignores weights", "No shortest guarantee"],
     description:
       "Plunges down one branch as far as it can before backtracking, so the route it finds is rarely the shortest.",
   },

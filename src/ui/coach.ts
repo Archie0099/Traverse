@@ -63,7 +63,13 @@ export function createCoach(app: App, director: Director) {
     if (tut) return;
     const { quiz } = app;
     el.classList.toggle("hidden", !quiz.on);
+    const hadFocus = el.contains(document.activeElement);
+    const refocus = (to: HTMLElement | null): void => {
+      // the button just pressed is about to disappear, so hand the keyboard to the next useful one
+      if (hadFocus) (to ?? document.getElementById("playBtn"))?.focus({ preventScroll: true });
+    };
     if (!quiz.on) {
+      refocus(null);
       app.sort.showNext = false;
       shown = null;
       return;
@@ -127,6 +133,7 @@ export function createCoach(app: App, director: Director) {
       );
     }
     mount(el, head, ...body);
+    refocus(q ? el.querySelector<HTMLElement>(".btn.primary, .btn") : null);
   }
   function answered(act: () => void): void {
     act();

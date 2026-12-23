@@ -100,15 +100,38 @@ describe("pathfinding against an independent solver", () => {
 });
 
 describe("what the learning panel shows is what the algorithm does", () => {
-  it("the cell listed as next is always the one taken next", () => {
+  it("whatever is listed first is what comes out next, outdated copies included", () => {
+    let dropped = 0;
     for (let seed = 1; seed <= 60; seed++) {
       for (const a of PATH_ALGOS) {
         const lane = new PathLane(a, messy(seed), true);
-        for (; !lane.done; lane.advance(1, 0)) {
-          const next = lane.upNext();
-          if (next) expect(lane.frontier(next.side ?? 0)[0], `${a.id} seed ${seed} step ${lane.beat}`).toBe(lane.index(next));
+        while (!lane.done && lane.routeShown === 0) {
+          const { takesNext, nextSide } = lane;
+          const first = lane.contents(nextSide)[0];
+          const old = first && lane.isOld(first);
+          lane.advance(1, 0);
+          const op = lane.lastOp!;
+          if (!takesNext || lane.routeShown) continue;
+          expect(first.i, `${a.id} seed ${seed} step ${lane.beat}`).toBe(lane.index(op));
+          expect(old, `${a.id} seed ${seed} step ${lane.beat}`).toBe(op.t === "stale");
+          if (op.t === "stale") dropped++;
         }
       }
+    }
+    expect(dropped).toBeGreaterThan(100);
+  });
+
+  it("DFS lists the real stack, duplicates and all", () => {
+    const p = messy(12, false, false);
+    const lane = new PathLane(PATH_BY_ID.dfs, p, true);
+    const stack: number[] = [];
+    while (!lane.done && lane.routeShown === 0) {
+      lane.advance(1, 0);
+      if (lane.routeShown) break;
+      const op = lane.lastOp!;
+      if (op.t === "push") stack.push(lane.index(op));
+      else stack.pop();
+      expect(lane.contents().map((e) => e.i)).toEqual([...stack].reverse());
     }
   });
 
@@ -116,7 +139,7 @@ describe("what the learning panel shows is what the algorithm does", () => {
     for (const a of PATH_ALGOS) {
       const lane = new PathLane(a, messy(7), true);
       for (; !lane.done; lane.advance(1, 0)) {
-        expect(lane.waiting, `${a.id} step ${lane.beat}`).toBe(lane.frontier(0).length + lane.frontier(1).length);
+        expect(lane.waiting, `${a.id} step ${lane.beat}`).toBe(lane.waitingCells(0).length + lane.waitingCells(1).length);
       }
     }
   });

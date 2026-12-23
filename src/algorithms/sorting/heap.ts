@@ -52,7 +52,7 @@ export const heap: SortingAlgorithm = {
         ask: "Which child is bigger?",
         options: [String(x), String(y)],
         answer: y > x ? 1 : 0,
-        because: `${Math.max(x, y)} is the bigger child, so it is the one compared with the parent.`,
+        because: x === y ? `Both children are ${x}, so the left one is compared with the parent.` : `${Math.max(x, y)} is the bigger child, so it is the one compared with the parent.`,
       };
     }
     return yesNo(

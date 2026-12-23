@@ -1,7 +1,7 @@
 import type { Cell } from "../core/types";
 import type { Board } from "../controllers/board";
 import type { PathLane } from "../controllers/lane";
-import { COLORMAPS, INFERNO, rgb, rgba, sample, type RGB } from "../core/util/color";
+import { GOAL_SIDE, INFERNO, rgb, rgba, sample, type RGB } from "../core/util/color";
 import { clamp01, easeOut } from "../core/util/easing";
 import { css, cssRGB, paletteVersion } from "../core/util/palette";
 import { pixelRatio, roundRect } from "../core/util/dom";
@@ -26,7 +26,7 @@ export interface BoardMarks {
 }
 
 /** Below this cell size the numbers would be unreadable, so they are left out. */
-export const MIN_NUMBER_CELL = 15;
+export const MIN_NUMBER_CELL = 14;
 
 const HEAT_STEPS = 64;
 const heat = (map: RGB[]): { fill: string; ink: string; rgb: RGB }[] =>
@@ -36,7 +36,7 @@ const heat = (map: RGB[]): { fill: string; ink: string; rgb: RGB }[] =>
     return { fill: rgba(c, 0.92), ink: bright > 130 ? "rgba(12,10,20,0.92)" : "rgba(255,255,255,0.92)", rgb: c };
   });
 /** Explored cells are tinted by visit order; the goal side of a two-way search uses its own ramp. */
-const HEAT = [heat(INFERNO), heat(COLORMAPS.ice.slice(0, 4))];
+const HEAT = [heat(INFERNO), heat(GOAL_SIDE)];
 
 /**
  * Draws lanes onto the stage. Grid lines, weights and walls only change when the
@@ -138,7 +138,7 @@ export class BoardView {
     const denom = Math.max(1, lane.totalVisits - 1);
     const { key } = lane.algo.frontier;
     if (numbers) {
-      ctx.font = `600 ${Math.min(13, cell * 0.44).toFixed(1)}px ${css("--mono")}`;
+      ctx.font = `600 ${Math.min(13, Math.max(7, cell * 0.44)).toFixed(1)}px ${css("--mono")}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
     }

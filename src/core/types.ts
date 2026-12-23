@@ -76,7 +76,7 @@ export interface MemoryView {
   title: string;
   /** Which end comes out next, or what the values mean. */
   note: string;
-  items: { label: string; value?: string; cell?: Cell; next?: boolean }[];
+  items: { label: string; value?: string; cell?: Cell; next?: boolean; /** An outdated copy that will be thrown away. */ old?: boolean }[];
   /** How many more items there are beyond the ones listed. */
   more: number;
 }

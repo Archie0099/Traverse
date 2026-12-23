@@ -54,6 +54,7 @@ const player = new Player({
   onTick: () => {
     updateReadout();
     updateSeek();
+    updateHint();
     if (store.get().tab === "explain") explain.update();
     coach.update();
   },
@@ -73,15 +74,18 @@ const app: App = {
   quiz,
   ctrl,
   rerun() {
+    const { mode } = store.get();
     describe();
     player.refresh();
-    changed();
+    if (mode === "sort") borrowed.delete("sort");
+    changed(mode);
   },
   boardEdited() {
     path.prepare();
     player.requestRender();
     setup.sync();
-    changed();
+    borrowed.delete("path"); // it was someone else's board until the user changed it
+    changed("path");
   },
   showMode,
   setTab,
@@ -97,23 +101,23 @@ const app: App = {
     path.marks = { right: null, wrong: null };
     if (on) {
       coach.exit();
-      app.setInstant(false);
       // questions are about one algorithm at a time
       path.setRace(false);
       sort.setRace(false);
       describe();
       player.reset();
+      changed(store.get().mode);
     }
     showNumbers();
     coach.update();
     player.requestRender();
   },
   setInstant(on) {
-    if (on) app.setQuiz(false);
     store.set({ instant: on });
     path.instant = on;
     sort.instant = on;
     instant.set(on);
+    if (on && player.isPlaying) player.play(); // jump ahead now, not at the next Play
     player.requestRender();
   },
   toast(text) {
@@ -173,7 +177,7 @@ const modes = choice<Mode>("modes", "Mode", [{ id: "path", name: "Pathfinding" }
   if (m !== store.get().mode) {
     coach.exit();
     showMode(m);
-    changed();
+    changed("settings");
   }
 });
 
@@ -185,7 +189,8 @@ const shareBtn = pill("Share", icons.share, { "aria-label": "Share: copy a link 
 const instant = toggle("Instant", () => app.setInstant(!store.get().instant), "full");
 const themeSel = select("theme-select", "Theme", THEMES.map((t) => ({ id: t, name: t[0].toUpperCase() + t.slice(1) })), (t) => {
   setTheme(t);
-  changed();
+  themeIsLinks = false;
+  changed("settings");
 });
 const KEYS: [string, string][] = [
   ["Space", "Play / pause"],
@@ -229,7 +234,9 @@ const algosEl = h("div", { class: "algos" });
 const gridCanvas = h("canvas", { id: "gridCanvas", tabIndex: 0, role: "application", "aria-label": "Board. Arrow keys move the cursor, Enter paints with the selected brush." });
 const sortCanvas = h("canvas", { id: "sortCanvas", class: "hidden", role: "img", "aria-label": "Bars being sorted. The Explain panel describes each step in words." });
 const stage = h("div", { class: "stage", id: "stage" }, gridCanvas, sortCanvas);
-const hintEl = h("p", { class: "hint", "aria-live": "polite" });
+const hintEl = h("p", { class: "hint" });
+/** Spoken by screen readers. Only keyboard use writes here, so sweeping the mouse stays silent. */
+const spokenEl = h("p", { class: "sr-only", "aria-live": "polite" });
 
 const playBtn = h("button", { class: "btn primary", id: "playBtn", "aria-label": "Play", onclick: togglePlay });
 const control = (label: string, art: string, onclick: () => void): HTMLButtonElement => h("button", { class: "btn round", "aria-label": label, title: label, onclick }, icon(art));
@@ -238,10 +245,15 @@ const seekVal = h("span", { class: "val" });
 const speedVal = h("span", { class: "val" });
 const speedInput = slider("Animation speed", 0, 100, store.get().speed, (v) => {
   store.set({ speed: v });
-  speedVal.textContent = `${stepsPerSec(v)}/s`;
-  changed();
+  showSpeed();
+  changed("settings");
 });
-speedVal.textContent = `${stepsPerSec(store.get().speed)}/s`;
+function showSpeed(): void {
+  const n = stepsPerSec(store.get().speed);
+  speedVal.textContent = `${n}/s`;
+  speedInput.setAttribute("aria-valuetext", `${n} steps per second`);
+}
+showSpeed();
 const playerBar = h(
   "div",
   { class: "player" },
@@ -279,7 +291,7 @@ const layout = h(
   "main",
   { class: "layout" },
   algosEl,
-  h("section", { class: "viewer", "aria-label": "Visualization" }, stage, hintEl, playerBar),
+  h("section", { class: "viewer", "aria-label": "Visualization" }, stage, hintEl, spokenEl, playerBar),
   coach.el,
   h("section", { class: "facts", "aria-label": "Results" }, readoutEl, legendEl),
   h("aside", { class: "side" }, tablist, tabPanel),
@@ -341,7 +353,10 @@ function describe(): void {
   const [a, b] = pickers[mode];
   a.set(mode === "path" ? path.algoId : sort.algoAId);
   b.set(mode === "path" ? path.algoBId : sort.algoBId);
-  mount(algosEl, ...(racing ? [h("span", { class: "lane-tag a" }, "A"), a.el, h("span", { class: "lane-tag b" }, "B"), b.el] : [a.el]));
+  // rebuilding the rows would drop the keyboard focus from the button just pressed
+  const rows = `${mode}|${racing}`;
+  if (algosEl.dataset.rows !== rows) mount(algosEl, ...(racing ? [h("span", { class: "lane-tag a" }, "A"), a.el, h("span", { class: "lane-tag b" }, "B"), b.el] : [a.el]));
+  algosEl.dataset.rows = rows;
   algosEl.classList.toggle("racing", racing);
   // on a phone the row scrolls sideways, so bring the current pick into view
   for (const row of [a.el, b.el]) {
@@ -351,8 +366,15 @@ function describe(): void {
   modes.set(mode);
   setup.sync();
   explain.build();
-  hintEl.textContent = ctrl().hint();
+  updateHint();
   buildLegend();
+}
+
+/** What is under the pointer right now, or how to use the stage. Kept fresh while the run moves on. */
+function updateHint(): void {
+  const { hover } = path;
+  const text = store.get().mode === "path" && hover ? path.describe(hover) : ctrl().hint();
+  if (hintEl.textContent !== text) hintEl.textContent = text;
 }
 
 function updateReadout(): void {
@@ -386,7 +408,10 @@ function updateSeek(): void {
   if (seekInput.max !== max) seekInput.max = max;
   if (+seekInput.value !== cursor) seekInput.value = String(cursor);
   const text = `${cursor} / ${total}`;
-  if (seekVal.textContent !== text) seekVal.textContent = text;
+  if (seekVal.textContent !== text) {
+    seekVal.textContent = text;
+    seekInput.setAttribute("aria-valuetext", `step ${cursor} of ${total}`);
+  }
 }
 
 function showPlaying(playing: boolean): void {
@@ -442,7 +467,7 @@ function setTab(tab: Tab): void {
   if (tab === "explain") explain.build();
   compare.schedule();
   player.requestRender();
-  remember();
+  remember("settings");
 }
 
 function setTheme(name: string): void {
@@ -456,23 +481,41 @@ function setTheme(name: string): void {
 }
 
 /* ===== remembering and sharing ===== */
+type Part = Mode | "settings";
+/** What this tab has changed and not written yet. A tab nobody touched must never overwrite another one's work. */
+const unsaved = new Set<Part>();
+/** Modes showing someone else's link. Those stay out of storage until the user edits them. */
+const borrowed = new Set<Mode>();
+let themeIsLinks = false;
+let started = false;
+
 /** Something worth keeping changed: update the scoreboard, save, and drop a link that no longer matches. */
-function changed(): void {
+function changed(part: Part): void {
   compare.schedule();
-  remember();
+  remember(part);
   if (location.hash && location.hash.slice(1) !== describeState()) history.replaceState(null, "", location.pathname + location.search);
 }
 
 let saveTimer = 0;
-function remember(): void {
+function remember(part: Part): void {
+  if (!started) return;
+  unsaved.add(part);
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(saveNow, 250);
 }
 function saveNow(): void {
   // a tutorial only borrows the board, so there is nothing of the user's to save until it ends
-  if (coach.inTutorial() || !path.rows) return;
+  if (coach.inTutorial() || !path.rows || !unsaved.size) return;
   const { mode, theme, speed, tab } = store.get();
-  persist.save({ mode, theme, speed, tab, path: describeState("path"), sort: describeState("sort") });
+  const s = persist.load();
+  if (unsaved.has("settings")) {
+    Object.assign(s, { speed, tab });
+    if (!themeIsLinks) s.theme = theme;
+    if (!borrowed.has(mode)) s.mode = mode;
+  }
+  for (const m of ["path", "sort"] as const) if (unsaved.has(m) && !borrowed.has(m)) s[m] = describeState(m);
+  unsaved.clear();
+  persist.save(s);
 }
 
 function describeState(mode: Mode = store.get().mode): string {
@@ -514,10 +557,18 @@ async function shareNow(): Promise<void> {
 }
 
 /** Load a share link (or a saved state in the same form). Returns the mode it was for, or null if it is unusable. */
-function applyState(hash: string, withTheme: boolean): Mode | null {
+function applyState(hash: string, isLink: boolean): Mode | null {
   const s = share.parse(hash);
   if (!s) return null;
-  if (withTheme && THEMES.includes(s.theme)) store.set({ theme: s.theme });
+  const accept = (mode: Mode): void => {
+    if (!isLink) return;
+    borrowed.add(mode);
+    if (mode === "path") path.checkpoint(); // undo brings the user's own board back
+    if (THEMES.includes(s.theme) && s.theme !== store.get().theme) {
+      store.set({ theme: s.theme });
+      themeIsLinks = true;
+    }
+  };
   if (s.path) {
     const p = s.path;
     const inRange = (n: number, lo: number, hi: number): boolean => Number.isInteger(n) && n >= lo && n <= hi;
@@ -532,6 +583,7 @@ function applyState(hash: string, withTheme: boolean): Mode | null {
       ({ start, end } = defaultEnds(p.rows, p.cols));
       walls[start.r][start.c] = walls[end.r][end.c] = false;
     }
+    accept("path");
     path.race = !!p.algoB && !!PATH_BY_ID[p.algoB];
     if (path.race) path.algoBId = p.algoB!;
     path.loadBoard(p.rows, p.cols, start, end, walls, weights, p.algo, p.diagonal);
@@ -540,6 +592,7 @@ function applyState(hash: string, withTheme: boolean): Mode | null {
   if (s.sort) {
     const o = s.sort;
     if (!SORT_BY_ID[o.algoA]) return null;
+    accept("sort");
     sort.loadState(clamp(o.size, 8, 160), o.seed, o.algoA, SORT_BY_ID[o.algoB] ? o.algoB : o.algoA, o.race, o.order);
     return "sort";
   }
@@ -547,9 +600,9 @@ function applyState(hash: string, withTheme: boolean): Mode | null {
 }
 
 /** Like applyState, but a broken link must never break the app. */
-function tryState(hash: string, withTheme: boolean): Mode | null {
+function tryState(hash: string, isLink: boolean): Mode | null {
   try {
-    return applyState(hash, withTheme);
+    return applyState(hash, isLink);
   } catch {
     return null;
   }
@@ -630,7 +683,7 @@ function init(): void {
     app,
     gridCanvas,
     (cell) => coach.answered(() => quiz.answerCell(cell)),
-    (text) => (hintEl.textContent = text ?? ctrl().hint()),
+    (text) => (spokenEl.textContent = text),
   );
   window.addEventListener("keydown", onKey);
   // a mouse click should not leave a button holding the keyboard, or Space would
@@ -648,7 +701,6 @@ function init(): void {
     if (!mode) return app.toast("That link is damaged, so nothing was changed.");
     setTheme(store.get().theme);
     showMode(mode);
-    remember();
   });
   window.addEventListener("pagehide", saveNow);
 
@@ -667,7 +719,20 @@ function init(): void {
   setTheme(store.get().theme);
   setTab(store.get().tab);
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) app.setInstant(true);
-  showMode(mode);
+  try {
+    showMode(mode);
+  } catch {
+    // whatever was saved or linked cannot be shown; without this it would fail again on every visit
+    persist.clear();
+    history.replaceState(null, "", location.pathname + location.search);
+    path.setRace(false);
+    path.setAlgo(PATH_ALGOS[0].id);
+    path.clearBoard();
+    sort.loadState(48, 1, "bubble", "merge", false);
+    showMode("path");
+    app.toast("The last board could not be opened, so this is a fresh start.");
+  }
+  started = true;
   if (firstVisit) {
     // give newcomers something worth pressing Play on
     path.generateMaze();

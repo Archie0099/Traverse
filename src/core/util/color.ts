@@ -31,6 +31,9 @@ export const COLORMAPS: Record<string, RGB[]> = {
   ],
 };
 
+/** Cells explored from the goal in a two-way search. */
+export const GOAL_SIDE: RGB[] = COLORMAPS.ice.slice(0, 4);
+
 /** Sample a colormap at t ∈ [0,1]. */
 export function sample(t: number, stops: RGB[] = INFERNO): RGB {
   t = clamp01(t);
