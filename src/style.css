@@ -464,6 +464,7 @@ input[type="range"]::-moz-range-thumb {
   gap: 6px;
 }
 .algo {
+  min-width: 40px;
   appearance: none;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -1125,7 +1126,17 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
-/* ===== narrow desktop: keep the pills short ===== */
+/* ===== narrower desktops ===== */
+@media (min-width: 820px) and (max-width: 1270px) {
+  /* all eleven sorts still fit on one line */
+  .algos-row {
+    gap: 5px;
+  }
+  .algo {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+}
 @media (max-width: 1080px) {
   .layout {
     grid-template-columns: minmax(0, 1fr) 316px;

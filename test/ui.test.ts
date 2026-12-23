@@ -56,6 +56,20 @@ describe("the board survives", () => {
     app.advance(50);
     expect(app.shared().toString()).toBe(before);
   });
+
+  it("and a tutorial puts you back in the mode and panel you came from", () => {
+    fresh();
+    app.button("Setup").click();
+    app.button("Guide").click();
+    app.button("Sorting showdown").click(); // switches to sorting and to the Explain panel
+    app.advance(100);
+    expect(app.button("Sorting").getAttribute("aria-pressed")).toBe("true");
+    expect(app.button("Explain").getAttribute("aria-selected")).toBe("true");
+    app.$('button[aria-label="Exit tutorial"]').click();
+    app.advance(50);
+    expect(app.button("Pathfinding").getAttribute("aria-pressed")).toBe("true");
+    expect(app.button("Setup").getAttribute("aria-selected")).toBe("true");
+  });
 });
 
 describe("playback", () => {

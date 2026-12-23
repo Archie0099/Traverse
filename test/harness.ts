@@ -60,7 +60,7 @@ export async function boot(hash = "", { size = { w: 640, h: 480 }, reducedMotion
   HTMLCanvasElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, size.w, size.h);
   Object.defineProperty(HTMLCanvasElement.prototype, "clientWidth", { configurable: true, get: () => size.w });
   Object.defineProperty(HTMLCanvasElement.prototype, "clientHeight", { configurable: true, get: () => size.h });
-  g.matchMedia = (q: string) => ({ matches: reducedMotion && q.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} });
+  g.matchMedia = (q: string) => ({ matches: reducedMotion && q === "(prefers-reduced-motion: reduce)", addEventListener() {}, removeEventListener() {} });
   g.ResizeObserver = class {
     constructor(cb: () => void) {
       onResize = cb;
